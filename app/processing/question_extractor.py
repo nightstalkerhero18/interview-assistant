@@ -1,7 +1,7 @@
 """Extract the interviewer's latest question from noisy live captions.
 
 Google Meet keeps appending one speaker's speech to one caption block, inserts
-periods at pauses ("働。 いてきますか？") and rewrites words while people talk.
+periods at pauses ("How long have you. Worked with React?") and rewrites words while people talk.
 This module picks the most recent question and, only when that question is
 incomplete or very short, adds the sentence before it as context. It never
 adds words that were not in the captions.
@@ -18,7 +18,7 @@ _TERMINAL = ("?", "？", "!", "！", "。", ".")
 _QUESTION_START_RE = re.compile(
     r"^(what|how|why|when|where|who|whom|whose|which|can|could|would|will|should|do|does|did|is|are|"
     r"was|were|have|has|had|tell me|explain|describe|walk me|give me|share|talk about)\b", re.I)
-# Japanese: ...か / ...ですか / ...ますか / ...でしょうか / ...ください, optionally with 。
+# CJK captions (kept so non-English captions still work): ...か / ...ですか / ...ますか / ...ください
 _JA_QUESTION_END_RE = re.compile(r"(か|ですか|ますか|でしょうか|ください|教えて)[。.]?$")
 SHORT_CJK_CHARS = 10      # a question shorter than this gets the previous sentence as context
 SHORT_WORDS = 4
@@ -58,9 +58,9 @@ def extract_latest_question(text: str, max_chars: int = 240) -> str:
 
     1. If the captions end with an unfinished sentence that is not filler, the
        interviewer is still asking: send it together with the sentence before it.
-    2. Otherwise pick the last sentence that is a question (ends in ?/？ or looks like one:
-       "How do you…", "…ですか", "…ください"), else the last one.
-    3. A very short pick ("いつから？") gets the sentence before it.
+    2. Otherwise pick the last sentence that is a question (ends in "?" or looks like one:
+       "How do you…", "Tell me about…"; CJK endings such as "…ですか" also count), else the last one.
+    3. A very short pick ("Since when?") gets the sentence before it.
     """
     sentences = split_sentences(text)
     if not sentences:
@@ -68,8 +68,8 @@ def extract_latest_question(text: str, max_chars: int = 240) -> str:
     last = sentences[-1]
     if not is_complete(last) and not is_short(last) and len(sentences) > 1:
         return _limit([sentences[-2], last], max_chars)
-    # Latest question-like sentence. A "?" fragment ("愛知加圧の？") must not win over a later
-    # "…について教えてください。" (seen in a real call).
+    # Latest question-like sentence. A misheard "?" fragment ("The API part?") must not win over
+    # a later "Tell me about your testing strategy." (seen in a real call).
     idx = next((i for i in range(len(sentences) - 1, -1, -1) if is_question(sentences[i])),
                len(sentences) - 1)
     picked = [sentences[idx]]

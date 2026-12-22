@@ -212,15 +212,15 @@ def test_recent_captions_window_inside_one_long_block(clock):
     """Meet keeps a monologue in one block; only the part spoken in the window is sent."""
     buf = CaptionBuffer(clock=clock)
     text = ""
-    for part in ["はい。", "初めまして。", "私はおいくつですか？", "あなたの自己紹介してください。",
-                 "あなたの？", "愛知加圧の？", "経験について教えてください。"]:
+    for part in ["Yes.", "Nice to meet you.", "How old am I?", "Please introduce yourself.",
+                 "Your?", "The API part?", "Tell me about your experience."]:
         text = (text + " " + part).strip()
         buf.update([B(text, "You")])
         clock.advance(10)          # one sentence every 10 s
     # last words at t=60; window = 30 s before them (t >= 30)
     q = buf.build_recent_question(30)
-    assert q.text == "You: あなたの自己紹介してください。 あなたの？ 愛知加圧の？ 経験について教えてください。"
-    assert "初めまして" not in q.text and "おいくつ" not in q.text
+    assert q.text == "You: Please introduce yourself. Your? The API part? Tell me about your experience."
+    assert "Nice to meet" not in q.text and "How old" not in q.text
 
 
 def test_recent_captions_keeps_speakers_and_order(clock):
@@ -241,17 +241,17 @@ def test_recent_captions_empty():
 def test_recent_window_ends_at_last_caption_words_not_at_key_press(clock):
     """Real call: pressing after a pause > 30 s returned nothing."""
     buf = CaptionBuffer(clock=clock)
-    buf.update([B("あなたの自己紹介してください。", "田中")])
+    buf.update([B("Please introduce yourself.", "Sarah")])
     clock.advance(45)               # silence: the candidate thinks, then presses Ctrl+Enter
     q = buf.build_recent_question(30)
-    assert q is not None and q.text == "田中: あなたの自己紹介してください。"
+    assert q is not None and q.text == "Sarah: Please introduce yourself."
 
 
 def test_page_captions_question_formats_and_limits():
     from app.capture.caption_buffer import page_captions_question
     q = page_captions_question([B("Hello  there?", "Priya"), B("   "), B("no speaker text")])
     assert q.text == "Priya: Hello there?\nno speaker text"
-    long = page_captions_question([B("あ" * 50, "X")], max_chars=20)
+    long = page_captions_question([B("x" * 50, "X")], max_chars=20)
     assert len(long.text) == 20 and long.text.startswith("…")
     assert page_captions_question([]) is None
 
@@ -270,5 +270,5 @@ def test_last_sentences_question_takes_newest_sentences_across_blocks():
 
 def test_last_sentences_question_limits_one_long_sentence():
     from app.capture.caption_buffer import last_sentences_question
-    q = last_sentences_question([B("あ" * 2000, "X")], 3, max_chars=100)
+    q = last_sentences_question([B("x" * 2000, "X")], 3, max_chars=100)
     assert len(q.text) == 100 and q.text.startswith("…")

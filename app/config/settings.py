@@ -26,20 +26,28 @@ CAPTURE_MODES = ("auto", "accessibility", "ocr", "livecaptions")
 THEMES = ("system", "light", "dark")
 ANSWER_TARGETS = ("api", "chatgpt", "both")
 SEND_MODES = ("screen_lines", "last_sentences", "page_captions", "recent_captions", "latest_question", "paragraphs")
-SETTINGS_VERSION = 7
+SETTINGS_VERSION = 8
 
-DEFAULT_ANSWER_STYLE = """- Answer in natural, spoken Japanese: professional but friendly.
-- Put the key terms first, then short, clear sentences.
+DEFAULT_ANSWER_STYLE = """- Answer in natural, spoken American English: professional but friendly.
+- Start with the direct answer, then short, clear sentences.
 - Short: 3–5 sentences, about 20–30 seconds when spoken aloud.
 - Talk about my actual software engineering experience; use specific technical terms when needed.
 - Avoid clichés and exaggerated claims. Never invent experience I do not have.
 - Answer only the latest question.
 - If the interviewer is explaining something rather than asking, reply with a brief acknowledgment."""
 
-
-# The default before version 7, replaced only if the user never edited it.
-_OLD_ANSWER_STYLE = DEFAULT_ANSWER_STYLE.replace("- Short: 3–5 sentences, about 20–30 seconds when spoken aloud.",
-                                                 "- Usually 30–60 seconds when spoken aloud.")
+# Earlier (Japanese-interview) defaults. A saved answer style equal to one of them was never
+# edited by the user, so it is replaced with DEFAULT_ANSWER_STYLE on load.
+_JA_ANSWER_STYLE_V7 = """- Answer in natural, spoken Japanese: professional but friendly.
+- Put the key terms first, then short, clear sentences.
+- Short: 3–5 sentences, about 20–30 seconds when spoken aloud.
+- Talk about my actual software engineering experience; use specific technical terms when needed.
+- Avoid clichés and exaggerated claims. Never invent experience I do not have.
+- Answer only the latest question.
+- If the interviewer is explaining something rather than asking, reply with a brief acknowledgment."""
+_JA_ANSWER_STYLE_V6 = _JA_ANSWER_STYLE_V7.replace(
+    "- Short: 3–5 sentences, about 20–30 seconds when spoken aloud.", "- Usually 30–60 seconds when spoken aloud.")
+_LEGACY_ANSWER_STYLES = (_JA_ANSWER_STYLE_V7, _JA_ANSWER_STYLE_V6)
 
 
 def app_home() -> Path:
@@ -109,8 +117,6 @@ class Settings:
     min_send_interval_s: float = 2.0     # presses closer together than this are ignored
     duplicate_similarity: float = 0.9    # >= this similar to the previous send = duplicate (skipped)
     review_before_send: bool = False     # show an editable preview before anything is sent
-    furigana: bool = True                # ask ChatGPT to add hiragana readings to kanji
-    furigana_style: str = "above"        # "above": tiny reading above the kanji (LaTeX); "parentheses": 経験（けいけん）
     answer_style: str = DEFAULT_ANSWER_STYLE
     question_from_anyone: bool = True    # latest question may come from my own captions too
     caption_min_wait_ms: int = 1500       # on Ctrl+Enter, always give Meet this long to show the last words
@@ -141,7 +147,7 @@ class Settings:
     caption_buffer_paragraphs: int = 40  # small rolling buffer; the whole interview is not kept
     auto_fallback_after_s: float = 10.0
     ocr_region: OcrRegion = field(default_factory=OcrRegion)
-    ocr_language: str = "ja-JP"
+    ocr_language: str = "en-US"
     ocr_capture_method: str = "window"  # "window" (PrintWindow, works when occluded) or "screen"
     ocr_speaker_heuristic: bool = True
 
@@ -177,8 +183,6 @@ class Settings:
     def validate(self) -> "Settings":
         if self.answer_mode not in ANSWER_MODES:
             self.answer_mode = "standard"
-        if self.furigana_style not in ("above", "parentheses"):
-            self.furigana_style = "above"
         if self.send_mode not in SEND_MODES:
             self.send_mode = "screen_lines"
         self.screen_line_count = int(min(max(self.screen_line_count, 1), 10))
@@ -235,10 +239,8 @@ class Settings:
                 setattr(s, key, value)
         if int((data or {}).get("settings_version", 1)) < 2:
             # Version 2 follows the interview spec: ChatGPT (no API key), latest question only,
-            # Japanese OCR, no full-transcript file. Older saved values are replaced once.
+            # no full-transcript file. Older saved values are replaced once.
             s.answer_target = "chatgpt"
-            if s.ocr_language == "en-US":
-                s.ocr_language = "ja-JP"
             s.save_transcript = False
         if int((data or {}).get("settings_version", 1)) < 3:
             # Version 3: in real calls the extracted question was often wrong, so Ctrl+Enter
@@ -253,9 +255,14 @@ class Settings:
         if int((data or {}).get("settings_version", 1)) < 6:
             # Version 6: the last 2-3 caption lines as shown on screen (user request).
             s.send_mode = "screen_lines"
-        if int((data or {}).get("settings_version", 1)) < 7 and s.answer_style == _OLD_ANSWER_STYLE:
-            # Version 7: shorter default answers, so ChatGPT finishes sooner (user request).
-            s.answer_style = DEFAULT_ANSWER_STYLE
+        if int((data or {}).get("settings_version", 1)) < 8:
+            # Version 8: English (en-US) interviews. Japanese OCR becomes English OCR, and the old
+            # Japanese default answer style becomes the English one (an edited style is kept).
+            # Furigana settings from older files are dropped (unknown keys are skipped above).
+            if s.ocr_language.casefold() in ("ja-jp", "ja", "japanese"):
+                s.ocr_language = "en-US"
+            if s.answer_style in _LEGACY_ANSWER_STYLES:
+                s.answer_style = DEFAULT_ANSWER_STYLE
         s.settings_version = SETTINGS_VERSION
         return s.validate()
 

@@ -294,22 +294,22 @@ def test_ocr_fallback_when_page_hidden_and_region_calibrated():
 
 
 def test_language_badge_in_caption_region_is_ignored():
-    """Real call: a non-caption item in the region produced the question '@ Japanese You'."""
+    """Real call: a non-caption item in the region (the caption-language badge) became a question."""
     def g(cls, *kids, name=""):
         return AxNode(CT_Group, name, cls, list(kids))
     region = g("vNKgIf UDinHf",
-               g("badge", _text("@"), _text("Japanese"), _text("You")),
+               g("badge", _text("@"), _text("English"), _text("You")),
                g("nMcdL bj4p3b",
                  g("adE6rb", g("KcIKyf jxFHg", _text("You"))),
-                 g("ygicle VbkSUe", _text("習いましたか？"), _text("あなたはおいくつですか？"))),
+                 g("ygicle VbkSUe", _text("Did you learn it?"), _text("How old are you?"))),
                name="Captions")
     assert parse_caption_region(region, ["Captions"]) == [
-        CaptionBlock("習いましたか？ あなたはおいくつですか？", "You")]
+        CaptionBlock("Did you learn it? How old are you?", "You")]
 
 
 def test_ocr_language_names_are_normalized():
     from app.capture.ocr_capture import normalize_ocr_language
-    assert normalize_ocr_language("Japanese") == "ja-JP"
-    assert normalize_ocr_language("日本語") == "ja-JP"
-    assert normalize_ocr_language("ja-JP") == "ja-JP"
-    assert normalize_ocr_language("") == "ja-JP"
+    assert normalize_ocr_language("English") == "en-US"
+    assert normalize_ocr_language("en-US") == "en-US"
+    assert normalize_ocr_language("") == "en-US"  # default
+    assert normalize_ocr_language("Japanese") == normalize_ocr_language("日本語") == "ja-JP"  # others still work

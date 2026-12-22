@@ -142,7 +142,7 @@ def test_chatgpt_messages():
     primer = build_chatgpt_primer(InterviewContext(company="Acme", resume="Built payments at Foo"),
                                   DEFAULT_ANSWER_STYLE)
     assert "Acme" in primer and "Built payments at Foo" in primer and "Ready" in primer
-    assert "natural, spoken Japanese" in primer
+    assert "natural, spoken American English" in primer
     q = CapturedQuestion(text="What is idempotency?", paragraphs=[], context="You: hi")
     msg = build_chatgpt_question(q)
     assert "What is idempotency?" in msg
@@ -188,13 +188,13 @@ def test_existing_text_in_message_box_is_not_overwritten():
 def test_paste_that_did_not_land_is_reported_and_not_submitted():
     win = FakeWin()
     res = bridge(win, composer=FakeComposer(win, after_paste="")).send(
-        0, MEETING, True, True, message="Interviewer's latest question: 何年ですか？")
+        0, MEETING, True, True, message="Interviewer's latest question: How many years?")
     assert not res.ok and "did not reach" in res.message
     assert presses(win) == [(VK_CONTROL, VK_V)]  # no Enter
 
 
 def test_timings_reported():
     win = FakeWin()
-    res = bridge(win, composer=FakeComposer(win, after_paste="Q: 何年ですか？")).send(
-        0, MEETING, True, True, message="Q: 何年ですか？")
+    res = bridge(win, composer=FakeComposer(win, after_paste="Q: How many years?")).send(
+        0, MEETING, True, True, message="Q: How many years?")
     assert res.ok and res.focus_ms is not None and res.paste_ms is not None and res.total_ms is not None

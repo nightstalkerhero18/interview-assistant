@@ -43,8 +43,8 @@ def main() -> int:
     page_file = ROOT / "tests" / "fixtures" / "chatgpt_mock.html"
     if "--long" in sys.argv:  # a long chat, as in a real interview: many nested messages before the box
         html = page_file.read_text(encoding="utf-8")
-        turns = "".join(f'<article><div><div><p>Question {i}: どのように設計しましたか？</p><ul><li>point a</li>'
-                        f'<li>point b</li></ul><p>{"回答の本文です。" * 20}</p></div></div></article>'
+        turns = "".join(f'<article><div><div><p>Question {i}: How did you design it?</p><ul><li>point a</li>'
+                        f'<li>point b</li></ul><p>{"This is the body of the answer. " * 20}</p></div></div></article>'
                         for i in range(150))
         html = html.replace('<div role="log"', f'<main>{turns}</main><div role="log"', 1)
         page_file = profile / "chatgpt_long.html"

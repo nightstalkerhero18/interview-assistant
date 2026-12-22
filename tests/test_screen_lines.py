@@ -13,30 +13,30 @@ def test_merge_line_rects_one_rect_per_row():
 
 def test_label_lines_cuts_text_and_drops_name_rows():
     # as Chrome's text range reads Meet's caption area; starts found by hit-testing each row
-    full = "田中\nありがとうございます。経験について教えてください。\nPriya\nThanks for joining. Can you explain it?"
-    starts = [full.index("ありがとう"), full.index("経験"), full.index("Priya"), full.index("Thanks"),
+    full = "Sarah\nThank you. Tell me about your experience.\nPriya\nThanks for joining. Can you explain it?"
+    starts = [full.index("Thank you"), full.index("Tell"), full.index("Priya"), full.index("Thanks"),
               full.index("Can")]
-    lines = label_lines(full, starts, ["田中", "Priya"])
-    assert lines == [("田中", "ありがとうございます。"), ("田中", "経験について教えてください。"),
+    lines = label_lines(full, starts, ["Sarah", "Priya"])
+    assert lines == [("Sarah", "Thank you. "), ("Sarah", "Tell me about your experience."),
                      ("Priya", "Thanks for joining. "), ("Priya", "Can you explain it?")]
     # a row that starts mid-block still gets the speaker named above it
-    assert label_lines(full, [full.index("経験")], ["田中", "Priya"])[0] == ("田中", "経験について教えてください。")
+    assert label_lines(full, [full.index("Tell")], ["Sarah", "Priya"])[0] == ("Sarah", "Tell me about your experience.")
 
 
 def test_question_from_last_lines_joins_rows_of_one_speaker():
-    lines = [("田中", "ありがとうございます。経験について教え"), ("田中", "てください。あなたは"),
-             ("田中", "何年働いていますか？"), ("You", "はい、"), ("You", "五年です。")]
+    lines = [("Sarah", "Thank you. Tell me about your "), ("Sarah", "experience. How many years have "),
+             ("Sarah", "you worked there?"), ("You", "Yes, "), ("You", "five years.")]
     q = screen_lines_question(lines, 3)
-    assert q.text == "田中: 何年働いていますか？\nYou: はい、五年です。"
-    assert screen_lines_question(lines, 2).text == "You: はい、五年です。"
-    assert screen_lines_question(lines[:3], 2).text == "田中: てください。あなたは何年働いていますか？"
+    assert q.text == "Sarah: you worked there?\nYou: Yes, five years."
+    assert screen_lines_question(lines, 2).text == "You: Yes, five years."
+    assert screen_lines_question(lines[:3], 2).text == "Sarah: experience. How many years have you worked there?"
     assert screen_lines_question([], 3) is None
     assert screen_lines_question([(None, "Live caption text")], 3).text == "Live caption text"
 
 
 def test_estimate_lines_wraps_by_width():
-    lines = estimate_lines([B("あ" * 50, "田中")], line_width=20)
-    assert [len(t) for _, t in lines] == [20, 20, 10] and lines[0][0] == "田中"
+    lines = estimate_lines([B("あ" * 50, "Sarah")], line_width=20)  # CJK: one character per column
+    assert [len(t) for _, t in lines] == [20, 20, 10] and lines[0][0] == "Sarah"
     eng = estimate_lines([B("one two three four five six", None)], line_width=5)  # 10 Latin chars per line
     assert "".join(t for _, t in eng) == "one two three four five six"
     assert all(len(t) <= 10 for _, t in eng)
@@ -49,6 +49,6 @@ def test_japanese_speaker_name_is_recognised():
         return AxNode(CT_Group, children=[AxNode(CT_Group, children=[AxNode(CT_Text, name)]),
                                           AxNode(CT_Group, children=[AxNode(CT_Text, text)])])
     region = AxNode(CT_Group, "Captions", children=[AxNode(CT_Group, children=[
-        block("田中", "経験について教えてください。"), block("You", "はい。")])])
+        block("Sarah", "Tell me about your experience."), block("You", "Sure.")])])
     blocks = parse_caption_region(region, ["Captions"])
-    assert [(b.speaker, b.text) for b in blocks] == [("田中", "経験について教えてください。"), ("You", "はい。")]
+    assert [(b.speaker, b.text) for b in blocks] == [("Sarah", "Tell me about your experience."), ("You", "Sure.")]

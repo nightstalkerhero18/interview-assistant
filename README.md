@@ -1,6 +1,6 @@
 # Meet Interview Assistant (Windows) — Google Meet → your ChatGPT conversation
 
-A Windows 11 desktop app for Japanese (and English) IT interviews on Google Meet:
+A Windows 11 desktop app for English (en-US) software engineering interviews on Google Meet:
 
 1. It reads **live Google Meet captions** from the Chrome window you already use (your normal,
    signed-in profile).
@@ -38,7 +38,7 @@ never pastes into ChatGPT.
 2. **Open your ChatGPT conversation** (the one with your interview instructions) in its **own
    Chrome window**, not as a tab next to Meet. Switching tabs would hide the meeting from the app.
 3. **Join the Meet** in Chrome and turn on captions (**CC**). Pick the caption language in Meet
-   (e.g. Japanese).
+   (English).
 4. **Start the app** (`launch.bat`). The **dashboard** shows the meeting window, caption status (a
    green dot means caption text is arriving) and the ChatGPT window.
 5. **First time only:** in the dashboard, click **Send interview setup to ChatGPT**. This pastes
@@ -54,6 +54,14 @@ never pastes into ChatGPT.
   dashboard.
 * Read the answer in ChatGPT. *Keep the ChatGPT window on top* (Settings → ChatGPT) helps.
 
+### Updating from the Japanese version
+
+The app was first built for Japanese interviews. On the first start after updating, saved settings
+are converted once: OCR language `ja-JP` becomes `en-US`, and the old Japanese default answer style
+becomes the English one. An answer style you edited yourself is kept; change it in Settings →
+Interview info. Furigana was removed. Japanese (CJK) captions are still parsed if a meeting uses
+them. Send *Send interview setup to ChatGPT* again in a new chat so ChatGPT gets the English style.
+
 ---
 
 ## What Ctrl+Enter does
@@ -67,7 +75,7 @@ never pastes into ChatGPT.
    short message makes ChatGPT reply much faster than sending every caption. Lines of one speaker
    are joined into one "Speaker: text" row. Chrome and Windows Live Captions both report where
    each line starts on screen, so the cut is exact. OCR doesn't, so its lines are estimated at
-   about 40 Japanese characters (80 English letters) wide; the same estimate is used for a moment
+   about 80 English letters (40 CJK characters) wide; the same estimate is used for a moment
    if a line read fails while the text is moving. If Meet has already cleared its captions, the
    last captions the app saw are used.
 
@@ -77,10 +85,11 @@ never pastes into ChatGPT.
    * *Original captions of the last N seconds* (default 30 s, counted back from the last caption
      words, not the key press).
    * *Latest question* (`app/processing/question_extractor.py`): the last
-   question-like sentence (ends in ?/？, or "How do you…", "…ですか", "…ください"), plus the
+   question-like sentence (ends in "?", or starts like "How do you…", "Tell me about…"), plus the
    previous sentence only when the question is very short, continues an unfinished sentence, or is
-   still being spoken. It never adds words. Spec example → 「あなたはフルスタックエンジニアで
-   何年ぐらい働いていますか？」.
+   still being spoken. It never adds words. Example: "Please introduce yourself. Okay, thank you.
+   How many years have you worked as a full-stack engineer?" → "How many years have you worked as
+   a full-stack engineer?"
 3. **Skips accidental repeats** (`app/processing/duplicate_detector.py`). Presses closer than 2 s
    are ignored. If nothing new was said since the last send, it is skipped; press Ctrl+Enter again
    within 8 s to send it anyway. Only one Ctrl+Enter is handled at a time.
@@ -101,12 +110,9 @@ never pastes into ChatGPT.
 
 ```text
 The last 3 caption lines on screen (Google Meet live captions; may contain transcription errors):
-田中: ありがとうございます。経験について教えてください。あなたはフルスタックエンジニアで何年ぐらい働いていますか？
-Answer the interviewer's latest question right away: start with the answer itself (no preamble, no headings), in 3-5 short sentences of natural, professional, conversational Japanese, ready to speak aloud. Do not repeat answers to earlier questions.
-Add furigana above the kanji: write every word that contains kanji as inline LaTeX \(\overset{\tiny\text{reading}}{\text{word}}\) with the reading in hiragana, e.g. \(\overset{\tiny\text{けいけん}}{\text{経験}}\)を\(\overset{\tiny\text{い}}{\text{活}}\)かして. Use exactly the \( \) delimiters; keep all other text as plain text.
+Sarah: Thank you. Tell me about your experience. How many years have you worked as a full-stack engineer?
+Answer the interviewer's latest question right away: start with the answer itself (no preamble, no headings), in 3-5 short sentences of natural, professional, conversational English, ready to speak aloud. Do not repeat answers to earlier questions.
 ```
-
-The last line asks ChatGPT for **furigana**: a tiny hiragana reading above each kanji word. ChatGPT shows math formatting (LaTeX) with KaTeX, and `\overset{\tiny\text{けいけん}}{\text{経験}}` draws けいけん at about half size above 経験, like printed furigana (checked with KaTeX 0.16). While an answer is still streaming, ChatGPT may briefly show the raw `\(…\)` code before it is drawn. Settings → ChatGPT → *Furigana*: **Small, above the kanji** (default), **In parentheses** (経験（けいけん）) or **Off**. It is also part of *Send interview setup to ChatGPT*.
 
 ### Reading ChatGPT's answer
 
@@ -143,12 +149,12 @@ Interview transcript
 Date: 2026-10-30   Time: 14:00 – 14:31   (31 min)
 Meeting: Meet - abc-defg-hij - Google Chrome
 Captions: Windows Accessibility (automatic speech recognition; may contain errors)
-Speakers: You, 田中
+Speakers: Sarah, You
 ------------------------------------------------------------
 
-[14:30:00] 田中: はじめまして。自己紹介をしてください。
+[14:30:00] Sarah: Nice to meet you. Please introduce yourself.
 
-[14:31:05] You: はい、新と申します。
+[14:31:05] You: Hi, I'm Alex.
 ```
 
 * Buttons: **Copy all**, **Open file**, **Open folder**, and **Start new interview**, which clears the
@@ -179,7 +185,7 @@ again closes the running copy.
 ## Windows
 
 * **Dashboard — the only window when answers go to ChatGPT (the default):** meeting window,
-  capture method and status, Japanese OCR check, **Select Caption Region**, Live Captions, ChatGPT
+  capture method and status, OCR language check, **Select Caption Region**, Live Captions, ChatGPT
   window picker, confirmed conversation, **Auto-submit** and **Preview** toggles, latest recognized
   caption, the text sent, send status, errors and timings, **Send captions to ChatGPT now**,
   **Pause capture**, **End interview**. Closing it keeps the app running in the tray; click the
@@ -189,7 +195,7 @@ again closes the running copy.
   when answers go to ChatGPT, because the answer is in the ChatGPT window.
 * **Settings:** only what the ChatGPT workflow needs, in four tabs: **Captions** (caption source,
   meeting window, number of lines, OCR language), **ChatGPT** (window, auto-submit, switch back,
-  keep on top, confirm conversation, preview, furigana), **Interview info** (resume, job description,
+  keep on top, confirm conversation, preview), **Interview info** (resume, job description,
   company, tech stack, answer style) and **Hotkeys & files**. Tuning options (waits, timings,
   parser settings, appearance) keep their values in `settings.json`.
 
@@ -207,7 +213,7 @@ was tested on real Google Meet calls on this machine, with Japanese and English 
 | Caption area found | ~60 ms; each read ~1–2 ms |
 | Real Meet structure (name part + text part per block) | parsed; speaker names kept |
 | Meet's **Settings → Captions** tab (same name, with dropdowns) | detected and rejected |
-| Caption-language badge ("@ Japanese") | ignored |
+| Caption-language badge ("@ English") | ignored |
 | Chrome without a separate web-content child window | page found through the main window |
 
 Requirements: Chrome web accessibility on (see Quick start), and Meet as the **active tab** of
@@ -218,7 +224,7 @@ its window. Other windows can cover it, and you can work in ChatGPT.
 * **Select Caption Region** (dashboard): drag a rectangle over a snapshot of the Meet window. It
   is stored relative to the Meet window, so it stays valid when you switch to ChatGPT, move or
   resize Chrome, or change monitor/DPI.
-* Windows OCR (`ja-JP` by default). The dashboard shows whether Japanese OCR is installed.
+* Windows OCR (`en-US` by default). The dashboard shows whether OCR for that language is installed.
 * OCR only runs when the region's pixels change. Meet must be **on screen and not minimized**:
   OCR cannot read invisible content, and the app says so. In *auto* mode OCR is used only if
   Chrome does not expose the page **and** a region has been selected.
@@ -233,7 +239,7 @@ desktop, Teams…) and needs no Chrome setting.
 
 * Turn it on with the dashboard button **Start / use Windows Live Captions**, or set Settings →
   Captions → Caption source → *Windows Live Captions* and press Win + Ctrl + L.
-* Set the language in Live Captions → ⚙ → Language (Japanese is supported on Windows 11 22H2+).
+* Set the language in Live Captions → ⚙ → Language: English (United States).
 * **No speaker names.** Only the PC's sound is captioned, which is mostly the interviewer. Your
   microphone is included only if you turn on *Include microphone audio* in Live Captions.
 * Ctrl+Enter works the same way: it sends the last 3 lines **as shown in the Live Captions
@@ -241,9 +247,10 @@ desktop, Teams…) and needs no Chrome setting.
   everything it shows is sent. The message to ChatGPT says the captions come from Windows Live
   Captions.
 
-Verified on this PC (Windows 11 23H2, Live Captions in Japanese): Japanese sentences spoken by
-the Windows "Haruka" voice were read from Live Captions in ~1–3 ms per read, and the on-screen
-lines matched the window's line breaks. Not yet tested in a real call.
+Verified on the development PC (Windows 11 23H2, Live Captions in Japanese, before the switch to
+English): sentences spoken by a Windows text-to-speech voice were read from Live Captions in ~1–3 ms
+per read, and the on-screen lines matched the window's line breaks. Not yet tested in a real call,
+and not yet tested with English Live Captions.
 
 ## Chrome integration strategies
 
@@ -302,8 +309,8 @@ scripts/                    uia_mock_test.py, chatgpt_mock_test.py (developer ch
 
 **Verified on this machine:**
 
-* 178 automated tests pass (`scripts\run_tests.bat`). They cover caption merging, Japanese text,
-  speaker handling, question extraction (including the spec example), duplicate detection, the
+* 193 automated tests pass (`scripts\run_tests.bat`; 2 of them run only on Windows). They cover
+  caption merging, English text (and CJK text, which is still parsed), speaker handling, question extraction (including the spec example), duplicate detection, the
   Ctrl+Enter flow in the real controller, the ChatGPT safety checks, settings and the GUI.
 * Real Google Meet calls: caption capture and question extraction (see the table above).
 * Your real ChatGPT window found by URL while the chat had a custom title.

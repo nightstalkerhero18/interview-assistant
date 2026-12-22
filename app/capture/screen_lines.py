@@ -15,9 +15,11 @@ from app.capture.caption_buffer import CapturedQuestion, normalize_text
 
 ScreenLine = tuple  # (speaker or None, text of one on-screen line)
 
-# Characters that take a full column (Japanese, Chinese, Korean, full-width forms).
+# Characters that take a full column (Chinese, Japanese, Korean, full-width forms); a Latin letter
+# takes half a column.
 _WIDE_RE = re.compile(r"[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]")
-# Meet's caption area holds about 40 Japanese characters per line at a normal window size.
+# Line width in full columns: Meet's caption area holds about 80 English letters (40 CJK
+# characters) per line at a normal window size.
 DEFAULT_LINE_WIDTH = 40
 
 

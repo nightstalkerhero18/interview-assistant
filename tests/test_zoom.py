@@ -55,7 +55,7 @@ def test_zoom_replacing_subtitles_merge(clock):
 
 
 # ------------------------------------------------------------ languages without spaces / region label
-def test_japanese_growth_is_one_paragraph(clock):
+def test_cjk_growth_is_one_paragraph(clock):  # CJK captions still work
     buf = CaptionBuffer(clock=clock)
     for t in ["あなたの名", "あなたの名前やら人工面と", "あなたの名前やら人工面と読んでいますか？"]:
         buf.update([CaptionBlock(t, "田中")])
@@ -64,7 +64,7 @@ def test_japanese_growth_is_one_paragraph(clock):
     assert len(paras) == 1 and paras[0].text == "あなたの名前やら人工面と読んでいますか？"
 
 
-def test_japanese_repeated_snapshot_not_duplicated(clock):
+def test_cjk_repeated_snapshot_not_duplicated(clock):
     buf = CaptionBuffer(clock=clock)
     snap = [CaptionBlock("自己紹介してください。", "田中"), CaptionBlock("はい、山田です。", "You")]
     for _ in range(10):
@@ -80,10 +80,10 @@ def test_region_label_text_is_ignored():
     region = AxNode(CT_Group, "Captions", children=[
         AxNode(CT_Text, "Captions"),
         AxNode(CT_Group, children=[AxNode(CT_Text, "You")]),
-        AxNode(CT_Group, children=[AxNode(CT_Text, "はいはい。自己紹介しています。")]),
+        AxNode(CT_Group, children=[AxNode(CT_Text, "Okay, okay. I am introducing myself.")]),
     ])
     blocks = parse_caption_region(region, src._ignore)
-    assert blocks == [CaptionBlock("はいはい。自己紹介しています。", "You")]
+    assert blocks == [CaptionBlock("Okay, okay. I am introducing myself.", "You")]
     buf = CaptionBuffer()
     buf.update(blocks)
-    assert buf.build_question(2, ["You"]).text == "You: はいはい。自己紹介しています。"
+    assert buf.build_question(2, ["You"]).text == "You: Okay, okay. I am introducing myself."

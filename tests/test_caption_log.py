@@ -10,14 +10,14 @@ def test_appends_entries_to_daily_file(tmp_path):
                   datetime(2026, 10, 24, 9, 0, 0)])
     w = CaptionFileWriter(tmp_path / "caps", clock=lambda: next(times))
     p1 = w.append(CapturedQuestion("Priya: How does memoization work?", []), "api")
-    p2 = w.append(CapturedQuestion("You: はいはい。あなたの名前は何ですか？", [], context="Priya: hello"), "chatgpt")
+    p2 = w.append(CapturedQuestion("You: Okay, okay. What's your name, José?", [], context="Priya: hello"), "chatgpt")
     p3 = w.append(CapturedQuestion("Next day question", []), "both")
     assert p1 == p2 == tmp_path / "caps" / "captions_2026-10-23.txt"
     assert p3.name == "captions_2026-10-24.txt"
     text = p1.read_text(encoding="utf-8")
     assert text.index("[2026-10-23 22:15:03]  → AI answer window") < text.index("How does memoization work?")
     assert "[2026-10-23 22:16:40]  → ChatGPT" in text
-    assert "あなたの名前は何ですか？" in text and "(earlier) Priya: hello" in text
+    assert "What's your name, José?" in text and "(earlier) Priya: hello" in text
     assert text.count("[2026-10-23") == 2
 
 

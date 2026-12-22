@@ -128,16 +128,16 @@ def test_ctrl_enter_waits_for_last_caption_words(qapp):
     host.buffer = CaptionBuffer()
     host.window = SimpleNamespace(set_status=lambda *a: None)
     host.dashboard = SimpleNamespace(set_send_status=lambda *a: None)
-    host.buffer.update([CaptionBlock("いつから日本語。 習いましたか？", "You")])
+    host.buffer.update([CaptionBlock("Since when. Did you learn Python?", "You")])
     seen = []
     AppController._after_captions_settle(host, lambda: seen.append(host.buffer.paragraphs()[-1].text))
     # the last sentence arrives 150 ms after the key press
     QTimer.singleShot(150, lambda: host.buffer.update(
-        [CaptionBlock("いつから日本語。 習いましたか？ あなたはおいくつですか？", "You")]))
+        [CaptionBlock("Since when. Did you learn Python? How old are you?", "You")]))
     loop = QEventLoop()
     QTimer.singleShot(900, loop.quit)
     loop.exec()
-    assert seen and seen[0].endswith("あなたはおいくつですか？")
+    assert seen and seen[0].endswith("How old are you?")
 
     # captions already quiet: runs immediately
     host.buffer.last_content_change = _time.monotonic() - 5
@@ -164,17 +164,17 @@ def test_ctrl_enter_waits_even_when_captions_look_quiet(qapp):
     host.buffer = CaptionBuffer()
     host.window = SimpleNamespace(set_status=lambda *a: None)
     host.dashboard = SimpleNamespace(set_send_status=lambda *a: None)
-    host.buffer.update([CaptionBlock("どうですか？ あなたの名前は何ですか？", "You")])
+    host.buffer.update([CaptionBlock("How is it going? What is your name?", "You")])
     host.buffer.last_content_change = _time.monotonic() - 5   # captions quiet for 5 s at the press
     seen = []
     AppController._after_captions_settle(host, lambda: seen.append(host.buffer.paragraphs()[-1].text))
     assert seen == []  # did not send instantly
     QTimer.singleShot(400, lambda: host.buffer.update(
-        [CaptionBlock("どうですか？ あなたの名前は何ですか？ いつから日本語を習いましたか？", "You")]))
+        [CaptionBlock("How is it going? What is your name? Since when have you studied English?", "You")]))
     loop = QEventLoop()
     QTimer.singleShot(1200, loop.quit)
     loop.exec()
-    assert seen and seen[0].endswith("いつから日本語を習いましたか？")
+    assert seen and seen[0].endswith("Since when have you studied English?")
 
 
 def test_chatgpt_mode_has_one_window(tmp_path):

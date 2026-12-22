@@ -69,7 +69,7 @@ class InterviewTranscript:
         with self._lock:
             self.folder.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(text, encoding="utf-8-sig")  # BOM: Notepad shows Japanese correctly
+            tmp.write_text(text, encoding="utf-8-sig")  # BOM: Notepad shows accented and non-Latin text correctly
             tmp.replace(self.path)
         return self.path
 

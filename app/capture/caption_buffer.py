@@ -28,8 +28,8 @@ from typing import Callable, Iterable, Sequence
 
 _WS_RE = re.compile(r"\s+")
 _WORD_CLEAN_RE = re.compile(r"[^\w']+", re.UNICODE)
-# Japanese/Chinese captions have no spaces between words, so each CJK character
-# (and CJK punctuation) is its own token; other scripts are split on whitespace.
+# English (and other space-separated) captions are split on whitespace. Chinese/Japanese
+# captions have no spaces between words, so each CJK character (and CJK punctuation) is its own token.
 _CJK = "\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef"
 _TOKEN_RE = re.compile(f"\\s*(?:[{_CJK}]|[^\\s{_CJK}]+)")
 _CJK_RE = re.compile(f"[{_CJK}]")
@@ -153,7 +153,7 @@ def tokenize(text: str) -> list[str]:
     """Words for space-separated languages, single characters for CJK.
 
     A token keeps the space that preceded it (" ai"), so joining restores the
-    original spacing, e.g. "いつから aiエンジニア".
+    original spacing, e.g. "tell me about Node.js" (and mixed CJK text such as "aiエンジニア").
     """
     tokens = _TOKEN_RE.findall(normalize_text(text))
     if tokens:
@@ -226,7 +226,7 @@ def merge_words(old: list[str], new: list[str], head_tolerance: int = 3,
         return list(new) if allow_revision else list(old)
     # Rolling window (Live Captions, long Meet blocks): the end of ``old`` is the start of ``new``.
     # Checked explicitly because the longest common run can be an earlier, equally long repeat
-    # ("…てください。" vs "経験について") and then the continuation would be missed.
+    # (e.g. a repeated "you know") and then the continuation would be missed.
     min_overlap = 6 if _CJK_RE.match(old[0][:1] or "") or _CJK_RE.match(new[0][:1] or "") else 3
     need_overlap = min(min_overlap, len(ok), len(nk))
     for start in range(0, min(head_tolerance, len(nk) - 1) + 1):

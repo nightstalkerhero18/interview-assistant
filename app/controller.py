@@ -17,7 +17,7 @@ from app.ai.context_manager import ContextManager
 from app.ai.openai_client import (AnswerCallbacks, AnswerEngine, AnswerRequest, FakeBackend,
                                   OpenAIBackend)
 from app.ai.prompt_builder import (MAX_OUTPUT_TOKENS, PromptCache, build_chatgpt_primer, build_chatgpt_question,
-                                   build_user_prompt, furigana_instruction, with_furigana)
+                                   build_user_prompt)
 from app.capture.caption_buffer import CaptionBuffer, CapturedQuestion
 from app.capture.capture_worker import CaptureStatus, CaptureWorker
 from app.capture.chrome_detector import list_chrome_windows
@@ -448,9 +448,7 @@ class AppController(QObject):
         self.ask(target=self.target_override or "chatgpt")
 
     def _chatgpt_message(self, q: CapturedQuestion) -> str:
-        message = self._chatgpt_question_text(q)
-        s = self.settings
-        return with_furigana(message, s.furigana_style) if s.furigana else message
+        return self._chatgpt_question_text(q)
 
     def _chatgpt_question_text(self, q: CapturedQuestion) -> str:
         s = self.settings
@@ -467,9 +465,7 @@ class AppController(QObject):
     def prime_chatgpt(self) -> None:
         """Paste the one-time setup (answer style, resume, job description) into ChatGPT."""
         s = self.settings
-        style = (f"{s.answer_style}\n- {furigana_instruction(s.furigana_style)}" if s.furigana
-                 else s.answer_style)
-        self._send_to_chatgpt(build_chatgpt_primer(self.context.build(s), style))
+        self._send_to_chatgpt(build_chatgpt_primer(self.context.build(s), s.answer_style))
 
     def _confirm_conversation(self) -> tuple[int, str] | None:
         """The (window, conversation) to send to; asks once per session (spec: confirm destination)."""

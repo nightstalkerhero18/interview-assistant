@@ -16,7 +16,7 @@ _STRIP_RE = re.compile(r"[\s\W_]+", re.UNICODE)
 
 
 def question_key(text: str) -> str:
-    """Comparison key: case, spaces and punctuation ignored (works for Japanese too)."""
+    """Comparison key: case, spaces and punctuation ignored (works for CJK text too)."""
     return _STRIP_RE.sub("", text.casefold())
 
 

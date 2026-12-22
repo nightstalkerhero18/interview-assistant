@@ -102,7 +102,7 @@ class SettingsDialog(QDialog):
                                    "the captions as shown on screen.")
         f.addRow("Ctrl+Enter sends the last", self.line_count)
         self.ocr_lang = QLineEdit(self.s.ocr_language)
-        self.ocr_lang.setToolTip("Only for Screen OCR, e.g. ja-JP or en-US. The caption region is set "
+        self.ocr_lang.setToolTip("Only for Screen OCR, e.g. en-US or en-GB. The caption region is set "
                                  "with 'Select Caption Region' in the dashboard.")
         f.addRow("OCR language", self.ocr_lang)
         f.addRow(_note("Meet captions: turn on captions (CC) in Meet. Windows Live Captions: Win + Ctrl + L, "
@@ -146,14 +146,6 @@ class SettingsDialog(QDialog):
         self.review = QCheckBox("Preview and edit the text before sending")
         self.review.setChecked(self.s.review_before_send)
         f.addRow("", self.review)
-        self.furigana = QComboBox()
-        self.furigana.addItem("Small, above the kanji", "above")
-        self.furigana.addItem("In parentheses after the kanji: 経験（けいけん）", "parentheses")
-        self.furigana.addItem("Off", "off")
-        self.furigana.setCurrentIndex(self.furigana.findData(self.s.furigana_style if self.s.furigana else "off"))
-        self.furigana.setToolTip("Hiragana readings (furigana) in ChatGPT's answers. 'Above' uses ChatGPT's "
-                                 "math formatting to put a tiny reading above each kanji word.")
-        f.addRow("Furigana", self.furigana)
         f.addRow(_note("Use the ChatGPT desktop app, or chatgpt.com in its own Chrome window. Answers stay "
                        "in ChatGPT; the app does not read ChatGPT's replies."))
         return w
@@ -250,16 +242,13 @@ class SettingsDialog(QDialog):
         s.window_hwnd = int(self.window_combo.currentData() or 0)
         s.send_mode = "screen_lines"
         s.screen_line_count = self.line_count.value()
-        s.ocr_language = self.ocr_lang.text().strip() or "ja-JP"
+        s.ocr_language = self.ocr_lang.text().strip() or "en-US"
         s.chatgpt_hwnd = int(self.chatgpt_combo.currentData() or 0)
         s.chatgpt_auto_send = self.auto_send.isChecked()
         s.chatgpt_restore_focus = self.restore_focus.isChecked()
         s.chatgpt_keep_on_top = self.keep_on_top.isChecked()
         s.confirm_conversation = self.confirm_conv.isChecked()
         s.review_before_send = self.review.isChecked()
-        s.furigana = self.furigana.currentData() != "off"
-        if s.furigana:
-            s.furigana_style = self.furigana.currentData()
         s.resume_file = self.resume.text().strip()
         s.job_description_file = self.jd.text().strip()
         s.company_name = self.company.text().strip()

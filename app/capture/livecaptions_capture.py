@@ -4,14 +4,14 @@ Live Captions transcribes the PC's audio on the device, so it works with any
 meeting app (Meet, Zoom desktop, Teams...) and needs no Chrome setting. Its
 window exposes the text through UI Automation (verified on Windows 11 23H2):
 
-* ``ReadyToCaptionTextBlock`` – "Ready to caption in Japanese (Japan)" while idle
+* ``ReadyToCaptionTextBlock`` – "Ready to caption in English (United States)" while idle
 * ``CaptionsTextBlock``       – the rolling caption text while someone speaks
 
 There are no speaker names. Only the PC's sound is transcribed unless
 "Include microphone audio" is enabled in Live Captions.
 
 The text block supports TextPattern with one rectangle per wrapped line, so the
-on-screen lines are read exactly (verified with Japanese speech: 6 rows, ~2 ms).
+on-screen lines are read exactly (verified on a real PC: 6 rows read in ~2 ms).
 """
 from __future__ import annotations
 

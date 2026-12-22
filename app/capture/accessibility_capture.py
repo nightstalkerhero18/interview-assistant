@@ -97,7 +97,7 @@ def _looks_like_speaker(text: str) -> bool:
     words = t.split()
     if len(words) > 4:
         return False
-    # Japanese/Chinese/Korean names (田中, ヤマダ) have no capital letters.
+    # Names are capitalized ("Sarah Miller"); CJK names (田中, ヤマダ) have no capital letters.
     return all(w[:1].isupper() or not w[:1].isalpha() or _CJK_NAME_RE.match(w) for w in words) \
         or t.casefold() == "you"
 
@@ -166,7 +166,7 @@ def parse_caption_region(
         break
     containers = [c for c in node.children if c.control_type != CT_Button] or [node]
     # Real Meet blocks are [name part, text part]. When such blocks exist, anything else in the
-    # region (e.g. the caption-language badge that produced "@ Japanese You") is not a caption.
+    # region (e.g. the caption-language badge that produced "@ English You") is not a caption.
     structured = [c for c in containers if _is_name_text_block(c)]
     if structured:
         containers = structured

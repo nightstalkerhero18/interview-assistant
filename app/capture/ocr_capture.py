@@ -243,17 +243,17 @@ def available_ocr_languages() -> list[str]:
         return []
 
 
-LANGUAGE_NAMES = {"japanese": "ja-JP", "日本語": "ja-JP", "english": "en-US", "chinese": "zh-CN",
+LANGUAGE_NAMES = {"english": "en-US", "japanese": "ja-JP", "日本語": "ja-JP", "chinese": "zh-CN",
                   "korean": "ko-KR", "vietnamese": "vi-VN"}
 
 
 def normalize_ocr_language(value: str) -> str:
-    """'Japanese' / '日本語' / 'ja' / 'ja-JP' -> a BCP-47 tag Windows OCR understands."""
+    """'English' / 'en-US' (or another language name) -> a BCP-47 tag Windows OCR understands."""
     v = (value or "").strip()
-    return LANGUAGE_NAMES.get(v.casefold(), v) or "ja-JP"
+    return LANGUAGE_NAMES.get(v.casefold(), v) or "en-US"
 
 
-def ocr_language_status(wanted: str = "ja-JP") -> str:
+def ocr_language_status(wanted: str = "en-US") -> str:
     wanted = normalize_ocr_language(wanted)
     langs = available_ocr_languages()
     if not langs:

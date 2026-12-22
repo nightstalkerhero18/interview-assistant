@@ -104,37 +104,13 @@ CHATGPT_QUESTION_HEADER = ("Interviewer's latest question (live Google Meet capt
                            "may contain transcription errors):")
 CHATGPT_QUESTION_INSTRUCTION = (
     "Answer the interviewer's latest question right away: start with the answer itself (no preamble, "
-    "no headings), in 3-5 short sentences of natural, professional, conversational Japanese, ready to "
+    "no headings), in 3-5 short sentences of natural, professional, conversational English, ready to "
     "speak aloud. Do not repeat answers to earlier questions.")
-
-
-FURIGANA_STYLES = ("above", "parentheses")
-FURIGANA_INSTRUCTIONS = {
-    # ChatGPT renders inline LaTeX with KaTeX; \overset puts the tiny reading above the word
-    # (checked with KaTeX 0.16: renders like printed furigana at about half size).
-    "above": (
-        "Add furigana above the kanji: write every word that contains kanji as inline LaTeX "
-        r"\(\overset{\tiny\text{reading}}{\text{word}}\) with the reading in hiragana, e.g. "
-        r"\(\overset{\tiny\text{けいけん}}{\text{経験}}\)を\(\overset{\tiny\text{い}}{\text{活}}\)かして. "
-        r"Use exactly the \( \) delimiters; keep all other text as plain text."),
-    "parentheses": (
-        "Add furigana: right after every word that contains kanji, write its reading in hiragana in "
-        "full-width parentheses, e.g. 経験（けいけん）、設計（せっけい）、開発（かいはつ）."),
-}
-
-
-def furigana_instruction(style: str = "above") -> str:
-    return FURIGANA_INSTRUCTIONS.get(style, FURIGANA_INSTRUCTIONS["above"])
-
-
-def with_furigana(message: str, style: str = "above") -> str:
-    """The message with the furigana request as its last line."""
-    return f"{message}\n{furigana_instruction(style)}"
 
 
 def build_chatgpt_primer(ctx: InterviewContext, answer_style: str) -> str:
     """One-time setup message for the interview conversation: answer style + resume/JD."""
-    parts = ["I am in a live job interview (Japanese IT company). I will paste the interviewer's "
+    parts = ["I am in a live job interview (software engineering role). I will paste the interviewer's "
              "latest question from live captions. For each one, write the answer I should say.",
              "## Answer style\n" + answer_style.strip()]
     profile = [f"{label}: {value}" for label, value in (("Company", ctx.company), ("Industry", ctx.industry),
