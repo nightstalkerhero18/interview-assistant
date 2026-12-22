@@ -1,20 +1,33 @@
+# Runtime dependencies. Install with:  python -m pip install -r requirements.txt
+# Developer tools (tests, EXE build) are in requirements-dev.txt.
+# "tested" versions in comments are from the working Windows 11 venv; exact versions
+# of everything are in requirements-lock.txt.
+
+# GUI
 PySide6>=6.6
+
+# Optional OpenAI API answer mode (answer_target = "api"); its HTTP client comes with it
 openai>=1.40
 python-dotenv>=1.0
-keyring>=24.0
-uiautomation>=2.0.18
-comtypes>=1.2
+keyring>=24.0                      # API key in Windows Credential Manager (tested 25.7.0)
+
+# Screen capture (OCR fallback, caption region selector)
 mss>=9.0
 Pillow>=10.0
-numpy>=1.26
-# Native Windows OCR (Windows.Media.Ocr) through the PyWinRT projections
-winrt-runtime>=2.0
-winrt-Windows.Foundation>=2.0
-winrt-Windows.Foundation.Collections>=2.0
-winrt-Windows.Media.Ocr>=2.0
-winrt-Windows.Graphics.Imaging>=2.0
-winrt-Windows.Storage.Streams>=2.0
-winrt-Windows.Globalization>=2.0
-# Optional document readers for resume / job description
+
+# Windows-only: Chrome / Live Captions caption reading through UI Automation
+uiautomation>=2.0.18; sys_platform == "win32"     # tested 2.0.29
+comtypes>=1.2; sys_platform == "win32"            # tested 1.5.0
+
+# Windows-only: native Windows OCR (Windows.Media.Ocr) through the PyWinRT projections (tested runtime 4.2.1)
+winrt-runtime>=2.0; sys_platform == "win32"
+winrt-Windows.Foundation>=2.0; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=2.0; sys_platform == "win32"
+winrt-Windows.Media.Ocr>=2.0; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging>=2.0; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=2.0; sys_platform == "win32"
+winrt-Windows.Globalization>=2.0; sys_platform == "win32"
+
+# Resume / job description readers (Settings -> Interview info)
 pypdf>=4.0
 python-docx>=1.1

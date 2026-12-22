@@ -23,8 +23,7 @@ if not exist .venv (
 
 call .venv\Scripts\activate.bat
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt || exit /b 1
-python -m pip install pytest pytest-asyncio pyinstaller || exit /b 1
+python -m pip install -r requirements-dev.txt || exit /b 1
 
 if not exist .env (
     copy .env.example .env >nul

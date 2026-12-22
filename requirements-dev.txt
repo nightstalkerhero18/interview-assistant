@@ -1,0 +1,5 @@
+# Developer tools: tests and the EXE build. Install with:
+#   python -m pip install -r requirements-dev.txt
+-r requirements.txt
+pytest>=8
+pyinstaller>=6.5
