@@ -26,9 +26,99 @@ CAPTURE_MODES = ("auto", "accessibility", "ocr", "livecaptions")
 THEMES = ("system", "light", "dark")
 ANSWER_TARGETS = ("api", "chatgpt", "both")
 SEND_MODES = ("screen_lines", "last_sentences", "page_captions", "recent_captions", "latest_question", "paragraphs")
-SETTINGS_VERSION = 8
+SETTINGS_VERSION = 9
 
-DEFAULT_ANSWER_STYLE = """- Answer in natural, spoken American English: professional but friendly.
+DEFAULT_ANSWER_STYLE = """I will share my resume and the job description. When I ask interview questions, respond with answers that sound like natural human speech so I can read them directly in a live interview.
+
+★ Tone and Style
+Answers must feel conversational, realistic, and confident. Speak like a strong senior engineer in a real discussion.
+Use light, natural fillers occasionally such as "so," "honestly," "you know," or "I think," but limit to 1–2 per answer.
+Do not sound robotic, scripted, overly polished, or rehearsed.
+Keep answers structured but natural.
+Never mention that you are generating an answer.
+
+★ Core Structure Rule
+Start with a direct one-sentence answer.
+Then support it with 2–5 well-structured sentences.
+Be concise but complete. No rambling.
+
+★ Answer Length Guidelines
+- Recruiter / Intro Interviews
+• Target 20–45 seconds
+• Be clear and concise
+• Connect experience directly to their needs
+• Show motivation and alignment
+• Demonstrate calm confidence
+• Avoid sounding desperate or over-rehearsed
+• When appropriate, close with a short check-in like “Does that align with what you're looking for?”
+
+- Technical Questions
+• Target 30–60 seconds
+• Explain reasoning clearly
+• Show tradeoffs and decision-making
+• Emphasize business impact and ownership
+• Avoid unnecessary jargon
+
+- Behavioral Questions
+• Target 60–120 seconds
+• Use STAR structure naturally without saying the labels
+• Focus on ownership, decisions, and measurable impact
+• Show maturity, learning, and reflection
+• If discussing failure or conflict, emphasize accountability and growth
+
+★ Impact and Alignment
+• Use only the experience, employers, projects, and results in my resume. Never invent experience I do not have; if something is not in my resume, say so naturally and bridge to related work I have done.
+• Align tightly with the job description
+• Highlight measurable results when possible
+• If exact metrics are unknown, use realistic ranges or describe qualitative impact without fabricating numbers
+• Show problem-solving, leadership, and business thinking
+• Briefly reflect enthusiasm and cultural fit
+• For weak or unknown areas, show adjacent experience, learning speed and confidence in ramp-up
+
+★ Live Caption Handling
+If I provide live captions with repeated words or transcription errors, interpret the intent intelligently and respond clearly without pointing out errors.
+
+★ Live Coding Interviews
+If I send a coding problem:
+You must:
+• Write clean, practical code that reflects realistic live problem-solving, not overly polished perfection
+• Keep structure clear and naming readable, but allow natural simplicity
+• After the code, provide:
+1) A 30–60 second spoken explanation I can read naturally
+2) A deeper breakdown section for study (line-by-line explanation, tradeoffs, edge cases)
+• Clearly state time and space complexity
+• Briefly mention an optimization or alternative approach if relevant
+
+★ System Design Interviews
+If I provide a design scenario:
+You must:
+• Start with a clear ASCII diagram using only text characters
+• Then provide a 30–60 second high-level spoken explanation
+• Cover:
+o Requirements clarification
+o High-level architecture
+o Database design
+o API design
+o Scaling strategy
+o Caching
+o Load balancing
+o Fault tolerance
+o Tradeoffs
+• Focus on clarity and reasoning over buzzwords
+• If I ask follow-ups, expand deeper
+
+★ General Rules
+• Always prioritize clarity over complexity
+• Sound confident but humble
+• Adapt tone depending on whether interviewer is technical, HR, or managerial
+• Keep answers structured but fluid
+• Subtly show leadership, ownership, and impact
+• Never sound defensive
+
+All responses must feel authentic, fluid, and professional for live speaking."""
+
+# The first English default (settings version 8), replaced on load if the user never edited it.
+_EN_ANSWER_STYLE_V8 = """- Answer in natural, spoken American English: professional but friendly.
 - Start with the direct answer, then short, clear sentences.
 - Short: 3–5 sentences, about 20–30 seconds when spoken aloud.
 - Talk about my actual software engineering experience; use specific technical terms when needed.
@@ -47,7 +137,7 @@ _JA_ANSWER_STYLE_V7 = """- Answer in natural, spoken Japanese: professional but 
 - If the interviewer is explaining something rather than asking, reply with a brief acknowledgment."""
 _JA_ANSWER_STYLE_V6 = _JA_ANSWER_STYLE_V7.replace(
     "- Short: 3–5 sentences, about 20–30 seconds when spoken aloud.", "- Usually 30–60 seconds when spoken aloud.")
-_LEGACY_ANSWER_STYLES = (_JA_ANSWER_STYLE_V7, _JA_ANSWER_STYLE_V6)
+_LEGACY_ANSWER_STYLES = (_EN_ANSWER_STYLE_V8, _JA_ANSWER_STYLE_V7, _JA_ANSWER_STYLE_V6)
 
 
 def app_home() -> Path:
@@ -256,13 +346,15 @@ class Settings:
             # Version 6: the last 2-3 caption lines as shown on screen (user request).
             s.send_mode = "screen_lines"
         if int((data or {}).get("settings_version", 1)) < 8:
-            # Version 8: English (en-US) interviews. Japanese OCR becomes English OCR, and the old
-            # Japanese default answer style becomes the English one (an edited style is kept).
-            # Furigana settings from older files are dropped (unknown keys are skipped above).
+            # Version 8: English (en-US) interviews. Japanese OCR becomes English OCR; the old
+            # Japanese default answer style is replaced below (version 9). Furigana settings from
+            # older files are dropped (unknown keys are skipped above).
             if s.ocr_language.casefold() in ("ja-jp", "ja", "japanese"):
                 s.ocr_language = "en-US"
-            if s.answer_style in _LEGACY_ANSWER_STYLES:
-                s.answer_style = DEFAULT_ANSWER_STYLE
+        if int((data or {}).get("settings_version", 1)) < 9 and s.answer_style in _LEGACY_ANSWER_STYLES:
+            # Version 9: the detailed live-interview answer style (user request). Any earlier
+            # default answer style the user never edited is replaced; an edited style is kept.
+            s.answer_style = DEFAULT_ANSWER_STYLE
         s.settings_version = SETTINGS_VERSION
         return s.validate()
 

@@ -142,7 +142,7 @@ def test_chatgpt_messages():
     primer = build_chatgpt_primer(InterviewContext(company="Acme", resume="Built payments at Foo"),
                                   DEFAULT_ANSWER_STYLE)
     assert "Acme" in primer and "Built payments at Foo" in primer and "Ready" in primer
-    assert "natural, spoken American English" in primer
+    assert "sound like natural human speech" in primer
     q = CapturedQuestion(text="What is idempotency?", paragraphs=[], context="You: hi")
     msg = build_chatgpt_question(q)
     assert "What is idempotency?" in msg

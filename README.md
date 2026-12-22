@@ -111,7 +111,7 @@ them. Send *Send interview setup to ChatGPT* again in a new chat so ChatGPT gets
 ```text
 The last 3 caption lines on screen (Google Meet live captions; may contain transcription errors):
 Sarah: Thank you. Tell me about your experience. How many years have you worked as a full-stack engineer?
-Answer the interviewer's latest question right away: start with the answer itself (no preamble, no headings), in 3-5 short sentences of natural, professional, conversational English, ready to speak aloud. Do not repeat answers to earlier questions.
+Answer the interviewer's latest question now, following my interview instructions from the start of this chat (tone, structure, the length for this type of question, and the coding or system design format when it applies). Start with the answer itself, ready to read aloud, and use only my real experience from my resume. Do not repeat earlier answers.
 ```
 
 ### Reading ChatGPT's answer

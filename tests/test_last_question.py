@@ -47,9 +47,10 @@ def test_build_question_last_sentence_only(clock):
     assert msg.splitlines() == [
         "Interviewer's latest question (live Google Meet captions; may contain transcription errors):",
         "Since when have you been working as an AI engineer?",
-        "Answer the interviewer's latest question right away: start with the answer itself (no preamble, "
-        "no headings), in 3-5 short sentences of natural, professional, conversational English, ready to "
-        "speak aloud. Do not repeat answers to earlier questions.",
+        "Answer the interviewer's latest question now, following my interview instructions from the start "
+        "of this chat (tone, structure, the length for this type of question, and the coding or system "
+        "design format when it applies). Start with the answer itself, ready to read aloud, and use only "
+        "my real experience from my resume. Do not repeat earlier answers.",
     ]
 
 
@@ -91,14 +92,18 @@ def test_settings_migrate_to_spec_defaults():
 
 
 def test_settings_migrate_japanese_setup_to_english():
-    from app.config.settings import (_JA_ANSWER_STYLE_V6, _JA_ANSWER_STYLE_V7, DEFAULT_ANSWER_STYLE,
-                                     Settings)
+    from app.config.settings import (_EN_ANSWER_STYLE_V8, _JA_ANSWER_STYLE_V6, _JA_ANSWER_STYLE_V7,
+                                     DEFAULT_ANSWER_STYLE, SETTINGS_VERSION, Settings)
     # v8: a saved Japanese setup (unedited style, ja-JP OCR, furigana on) becomes English
     v7 = Settings.from_dict({"settings_version": 7, "ocr_language": "ja-JP", "answer_style": _JA_ANSWER_STYLE_V7,
                              "furigana": True, "furigana_style": "above"})
-    assert (v7.ocr_language, v7.answer_style, v7.settings_version) == ("en-US", DEFAULT_ANSWER_STYLE, 8)
+    assert (v7.ocr_language, v7.answer_style, v7.settings_version) == ("en-US", DEFAULT_ANSWER_STYLE, SETTINGS_VERSION)
     assert not hasattr(v7, "furigana") and "furigana" not in v7.to_dict()
-    assert "English" in DEFAULT_ANSWER_STYLE and "Japanese" not in DEFAULT_ANSWER_STYLE
+    assert "natural human speech" in DEFAULT_ANSWER_STYLE and "Japanese" not in DEFAULT_ANSWER_STYLE
+    # v9: the first English default (v8) becomes the detailed live-interview style; edited text is kept
+    assert Settings.from_dict({"settings_version": 8, "answer_style": _EN_ANSWER_STYLE_V8}).answer_style \
+        == DEFAULT_ANSWER_STYLE
+    assert Settings.from_dict({"settings_version": 8, "answer_style": "mine"}).answer_style == "mine"
     # the even older Japanese default (before v7) too
     assert Settings.from_dict({"settings_version": 6, "answer_style": _JA_ANSWER_STYLE_V6}).answer_style \
         == DEFAULT_ANSWER_STYLE

@@ -144,7 +144,7 @@ def test_ctrl_enter_sends_last_three_screen_lines_by_default(controller):
     assert lines[0].startswith("The last 3 caption lines on screen")
     assert lines[1:3] == ["You: nice to meet you too.", "Sarah: Tell me about your experience."]
     assert lines[3].startswith("Answer the interviewer's latest question")
-    assert "conversational English" in lines[3]
+    assert "following my interview instructions from the start of this chat" in lines[3]
     assert len(lines) == 4  # nothing after the instruction (no furigana request any more)
 
 
@@ -153,7 +153,8 @@ def test_interview_setup_uses_english_answer_style(controller):
     sent = []
     c._send_to_chatgpt = lambda message, sent_text="": sent.append(message)
     c.prime_chatgpt()
-    assert "spoken American English" in sent[0]
+    assert "## Answer style\nI will share my resume and the job description." in sent[0]
+    assert "★ System Design Interviews" in sent[0]
     assert "Japanese" not in sent[0] and "furigana" not in sent[0]
 
 

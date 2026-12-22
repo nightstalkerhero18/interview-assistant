@@ -102,10 +102,14 @@ class PromptCache:
 # ---------------------------------------------------------------- ChatGPT app
 CHATGPT_QUESTION_HEADER = ("Interviewer's latest question (live Google Meet captions; "
                            "may contain transcription errors):")
+# Last line of every Ctrl+Enter message. The detailed rules (tone, length per question type, coding
+# and system design formats) are in the answer style sent once at the start of the chat; this line
+# points back to them instead of overriding them.
 CHATGPT_QUESTION_INSTRUCTION = (
-    "Answer the interviewer's latest question right away: start with the answer itself (no preamble, "
-    "no headings), in 3-5 short sentences of natural, professional, conversational English, ready to "
-    "speak aloud. Do not repeat answers to earlier questions.")
+    "Answer the interviewer's latest question now, following my interview instructions from the start "
+    "of this chat (tone, structure, the length for this type of question, and the coding or system "
+    "design format when it applies). Start with the answer itself, ready to read aloud, and use only "
+    "my real experience from my resume. Do not repeat earlier answers.")
 
 
 def build_chatgpt_primer(ctx: InterviewContext, answer_style: str) -> str:
