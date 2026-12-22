@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meet - abc-defg-hij</title>
+<style>
+  body { background:#202124; color:#fff; font:16px Arial, sans-serif; margin:0; height:100vh; }
+  .stage { height:60vh; display:flex; align-items:center; justify-content:center; color:#9aa0a6; }
+  [role=region] { position:absolute; left:5%; right:20%; bottom:12%; min-height:120px; }
+  .block { display:flex; gap:12px; margin:8px 0; }
+  .avatar { width:32px; height:32px; border-radius:50%; background:#8ab4f8; }
+  .name { font-weight:bold; font-size:14px; }
+  .text { font-size:22px; line-height:1.3; }
+</style>
+</head>
+<body>
+<!-- Mock of the Google Meet caption DOM used for local UIA testing only.
+     Structure mirrors Meet's: role=region aria-label="Captions" > wrapper > blocks
+     (avatar img, speaker name, caption text), plus a "Jump to bottom" button. -->
+<div class="stage">Mock meeting stage</div>
+<div role="region" aria-label="Captions" tabindex="0">
+  <div class="wrap" id="wrap"></div>
+  <button aria-label="Jump to bottom">arrow_downward</button>
+</div>
+<script>
+const script = [
+  ["Jane Interviewer", "Can you explain"],
+  ["Jane Interviewer", "Can you explain how React"],
+  ["Jane Interviewer", "Can you explain how React memoization works?"],
+  ["Jane Interviewer", "Can you explain how React memoization works? And when would you avoid it?"],
+  ["You", "Sure, so"],
+  ["You", "Sure, so memoization caches results."],
+  ["Jane Interviewer", "Okay. How do you"],
+  ["Jane Interviewer", "Okay. How do you measure rendering performance in production?"],
+];
+const wrap = document.getElementById("wrap");
+let i = 0, blocks = [];
+function render() {
+  const [speaker, text] = script[i % script.length];
+  let last = blocks[blocks.length - 1];
+  if (!last || last.speaker !== speaker || (i % script.length) === 0) {
+    const el = document.createElement("div");
+    el.className = "block";
+    el.innerHTML = '<img class="avatar" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><div><div class="name"><span></span></div><div class="text"><span></span></div></div>';
+    el.querySelector(".name span").textContent = speaker;
+    wrap.appendChild(el);
+    last = { speaker, el };
+    blocks.push(last);
+    while (blocks.length > 3) { blocks.shift().el.remove(); }
+  }
+  last.el.querySelector(".text span").textContent = text;
+  i++;
+}
+render();
+setInterval(render, 700);
+</script>
+</body>
+</html>

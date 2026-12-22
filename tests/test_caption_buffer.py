@@ -1,0 +1,274 @@
+from app.capture.caption_buffer import CaptionBlock as B
+from app.capture.caption_buffer import CaptionBuffer, merge_words
+
+
+def words(s):
+    return s.split()
+
+
+# ------------------------------------------------------------ merge_words
+def test_merge_growth():
+    assert merge_words(words("Can you explain"), words("Can you explain how React")) == words("Can you explain how React")
+
+
+def test_merge_identical_and_subset():
+    old = words("Can you explain how React memoization works?")
+    assert merge_words(old, old) == old
+    assert merge_words(old, words("how React memoization")) == old
+
+
+def test_merge_revision_of_tail():
+    old = words("can you explain how react memo is")
+    new = words("can you explain how react memoization works")
+    assert merge_words(old, new) == new
+
+
+def test_merge_revision_of_first_word_keeps_new_version():
+    old = words("can you explain how react memoization works")
+    new = words("could you explain how react memoization works and why")
+    assert merge_words(old, new) == new
+
+
+def test_merge_scrolled_window():
+    old = words("w1 w2 w3 w4 w5 w6 w7 w8 w9 w10")
+    new = words("w7 w8 w9 w10 w11 w12")
+    assert merge_words(old, new) == words("w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12")
+
+
+def test_merge_unrelated_returns_none():
+    assert merge_words(words("tell me about kubernetes operators"), words("what is your salary expectation")) is None
+
+
+# ------------------------------------------------------------ buffer
+def test_incremental_updates_make_one_paragraph(clock):
+    buf = CaptionBuffer(clock=clock)
+    for text in ["Can you explain", "Can you explain how React", "Can you explain how React memoization works?"]:
+        buf.update([B(text, "Jane")])
+        clock.advance(0.3)
+    paras = buf.paragraphs()
+    assert len(paras) == 1
+    assert paras[0].text == "Can you explain how React memoization works?"
+    assert paras[0].speaker == "Jane"
+
+
+def test_repeated_snapshots_do_not_duplicate(clock):
+    buf = CaptionBuffer(clock=clock)
+    snap = [B("Hello there.", "Jane"), B("Hi, thanks for having me.", "You")]
+    for _ in range(20):
+        buf.update(snap)
+        clock.advance(0.25)
+    assert [p.text for p in buf.paragraphs()] == ["Hello there.", "Hi, thanks for having me."]
+
+
+def test_speaker_change_creates_new_paragraph_and_finalizes_previous(clock):
+    buf = CaptionBuffer(clock=clock)
+    buf.update([B("What is a closure?", "Jane")])
+    clock.advance(0.3)
+    buf.update([B("What is a closure?", "Jane"), B("A closure captures", "You")])
+    paras = buf.paragraphs()
+    assert [p.speaker for p in paras] == ["Jane", "You"]
+    assert paras[0].finalized and not paras[1].finalized
+
+
+def test_no_mixing_between_speakers_with_same_words(clock):
+    buf = CaptionBuffer(clock=clock)
+    buf.update([B("Okay sounds good", "Jane")])
+    clock.advance(0.3)
+    buf.update([B("Okay sounds good", "Jane"), B("Okay sounds good to me", "You")])
+    paras = buf.paragraphs()
+    assert len(paras) == 2
+    assert paras[1].speaker == "You"
+
+
+def test_silence_finalizes_paragraph(clock):
+    buf = CaptionBuffer(finalize_after_s=1.5, clock=clock)
+    buf.update([B("How do you scale Postgres", "Jane")])
+    assert not buf.paragraphs()[0].finalized
+    clock.advance(2.0)
+    buf.tick()
+    assert buf.paragraphs()[0].finalized
+
+
+def test_pause_mid_question_then_continue_same_block(clock):
+    buf = CaptionBuffer(finalize_after_s=1.0, clock=clock)
+    buf.update([B("How would you design", "Jane")])
+    clock.advance(2.5)
+    buf.tick()
+    buf.update([B("How would you design a rate limiter for an API?", "Jane")])
+    paras = buf.paragraphs()
+    assert len(paras) == 1
+    assert paras[0].text.endswith("rate limiter for an API?")
+    assert not paras[0].finalized
+
+
+def test_rolling_buffer_limit(clock):
+    buf = CaptionBuffer(max_paragraphs=5, clock=clock)
+    for i in range(12):
+        spk = "Jane" if i % 2 == 0 else "You"
+        buf.update([B(f"unique sentence number {i} about topic {i * 7}", spk)])
+        clock.advance(0.5)
+    paras = buf.paragraphs()
+    assert len(paras) == 5
+    assert paras[-1].text.startswith("unique sentence number 11")
+
+
+def test_unknown_speaker_is_not_invented(clock):
+    buf = CaptionBuffer(clock=clock)
+    buf.update([B("explain event sourcing")])
+    assert buf.paragraphs()[0].speaker is None
+    q = buf.build_question()
+    assert q.text == "explain event sourcing"
+    assert q.speakers == []
+
+
+def test_ocr_noise_duplicates_absorbed(clock):
+    buf = CaptionBuffer(clock=clock)
+    buf.update([B("What is the difference between TCP and UDP?")])
+    clock.advance(0.3)
+    buf.update([B("What is the diference between TCP and UDP?")])  # OCR misread
+    clock.advance(0.3)
+    buf.update([B("What is the difference between TCP and UDP?")])
+    assert len(buf.paragraphs()) == 1
+
+
+# ------------------------------------------------------------ question extraction
+def _conversation(clock):
+    buf = CaptionBuffer(clock=clock)
+    seq = [
+        [B("Thanks for joining.", "Jane")],
+        [B("Thanks for joining.", "Jane"), B("Happy to be here.", "You")],
+        [B("Happy to be here.", "You"), B("Let's talk about React.", "Jane")],
+    ]
+    for snap in seq:
+        buf.update(snap)
+        clock.advance(2.0)
+        buf.tick()
+    # Jane continues in a new block after a pause
+    buf.update([B("Let's talk about React.", "Jane"), B("How does memoization work?", "Jane")])
+    return buf
+
+
+def test_latest_two_paragraphs_from_interviewer(clock):
+    buf = _conversation(clock)
+    q = buf.build_question(2, ["You"])
+    assert q.text == "Jane: Let's talk about React. How does memoization work?"
+    assert [p.speaker for p in q.paragraphs] == ["Jane", "Jane"]
+
+
+def test_own_answer_is_a_question_boundary(clock):
+    buf = CaptionBuffer(clock=clock)
+    buf.update([B("What is Kafka?", "Jane")])
+    clock.advance(0.5)
+    buf.update([B("What is Kafka?", "Jane"), B("Kafka is a distributed log.", "You")])
+    clock.advance(0.5)
+    buf.update([B("Kafka is a distributed log.", "You"), B("And how do consumer groups work?", "Jane")])
+    q = buf.build_question(2, ["You"])
+    assert q.text == "Jane: And how do consumer groups work?"
+    assert "Kafka is a distributed log." in q.context
+
+
+def test_multiple_interviewers_are_labelled(clock):
+    buf = CaptionBuffer(clock=clock)
+    buf.update([B("I'm curious about your AWS work.", "Jane")])
+    clock.advance(0.5)
+    buf.update([B("I'm curious about your AWS work.", "Jane"), B("Specifically Lambda cold starts.", "Raj")])
+    q = buf.build_question(2, ["You"])
+    assert q.text == "Jane: I'm curious about your AWS work.\nRaj: Specifically Lambda cold starts."
+    assert q.speakers == ["Jane", "Raj"]
+
+
+def test_question_includes_in_progress_paragraph(clock):
+    buf = CaptionBuffer(clock=clock)
+    buf.update([B("Describe a time you", "Jane")])
+    clock.advance(0.2)
+    buf.update([B("Describe a time you handled an outage", "Jane")])
+    q = buf.build_question(2, ["You"])
+    assert q.text.endswith("Describe a time you handled an outage")
+
+
+def test_question_dedupes_repeated_fragments(clock):
+    buf = CaptionBuffer(clock=clock)
+    buf.update([B("How do you handle retries", "Jane")])
+    clock.advance(3)
+    buf.tick()
+    # Unknown-speaker duplicate (e.g. OCR without names) must not be repeated in the question
+    buf.update([B("How do you handle retries")])
+    q = buf.build_question(2, ["You"])
+    assert q.text.count("How do you handle retries") == 1
+
+
+def test_empty_buffer_returns_none():
+    assert CaptionBuffer().build_question() is None
+
+
+def test_only_self_paragraphs_still_returns_something(clock):
+    buf = CaptionBuffer(clock=clock)
+    buf.update([B("Let me share my screen", "You")])
+    q = buf.build_question(2, ["You"])
+    assert q is not None and "share my screen" in q.text
+
+
+def test_recent_captions_window_inside_one_long_block(clock):
+    """Meet keeps a monologue in one block; only the part spoken in the window is sent."""
+    buf = CaptionBuffer(clock=clock)
+    text = ""
+    for part in ["はい。", "初めまして。", "私はおいくつですか？", "あなたの自己紹介してください。",
+                 "あなたの？", "愛知加圧の？", "経験について教えてください。"]:
+        text = (text + " " + part).strip()
+        buf.update([B(text, "You")])
+        clock.advance(10)          # one sentence every 10 s
+    # last words at t=60; window = 30 s before them (t >= 30)
+    q = buf.build_recent_question(30)
+    assert q.text == "You: あなたの自己紹介してください。 あなたの？ 愛知加圧の？ 経験について教えてください。"
+    assert "初めまして" not in q.text and "おいくつ" not in q.text
+
+
+def test_recent_captions_keeps_speakers_and_order(clock):
+    buf = CaptionBuffer(clock=clock)
+    buf.update([B("Old question from long ago?", "Priya")])
+    clock.advance(60)
+    buf.update([B("Old question from long ago?", "Priya"), B("My answer.", "You")])
+    clock.advance(5)
+    buf.update([B("My answer.", "You"), B("Next question?", "Priya")])
+    q = buf.build_recent_question(30)
+    assert q.text.splitlines() == ["You: My answer.", "Priya: Next question?"]
+
+
+def test_recent_captions_empty():
+    assert CaptionBuffer().build_recent_question(30) is None
+
+
+def test_recent_window_ends_at_last_caption_words_not_at_key_press(clock):
+    """Real call: pressing after a pause > 30 s returned nothing."""
+    buf = CaptionBuffer(clock=clock)
+    buf.update([B("あなたの自己紹介してください。", "田中")])
+    clock.advance(45)               # silence: the candidate thinks, then presses Ctrl+Enter
+    q = buf.build_recent_question(30)
+    assert q is not None and q.text == "田中: あなたの自己紹介してください。"
+
+
+def test_page_captions_question_formats_and_limits():
+    from app.capture.caption_buffer import page_captions_question
+    q = page_captions_question([B("Hello  there?", "Priya"), B("   "), B("no speaker text")])
+    assert q.text == "Priya: Hello there?\nno speaker text"
+    long = page_captions_question([B("あ" * 50, "X")], max_chars=20)
+    assert len(long.text) == 20 and long.text.startswith("…")
+    assert page_captions_question([]) is None
+
+
+def test_last_sentences_question_takes_newest_sentences_across_blocks():
+    from app.capture.caption_buffer import last_sentences_question
+    blocks = [B("First one. Second one.", "Priya"), B("Third? Fourth.", "You"), B("Fifth question?", "Priya")]
+    q = last_sentences_question(blocks, 3)
+    assert q.text == "You: Third? Fourth.\nPriya: Fifth question?"
+    assert q.speakers == ["You", "Priya"]
+    assert last_sentences_question(blocks, 1).text == "Priya: Fifth question?"
+    assert last_sentences_question(blocks, 10).text.startswith("Priya: First one. Second one.")
+    assert last_sentences_question([B("  ")], 3) is None
+    assert last_sentences_question([], 3) is None
+
+
+def test_last_sentences_question_limits_one_long_sentence():
+    from app.capture.caption_buffer import last_sentences_question
+    q = last_sentences_question([B("あ" * 2000, "X")], 3, max_chars=100)
+    assert len(q.text) == 100 and q.text.startswith("…")

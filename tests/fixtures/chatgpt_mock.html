@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ChatGPT</title>
+<style>
+  body { font:15px Arial, sans-serif; margin:20px; }
+  #prompt-textarea { border:1px solid #888; min-height:60px; padding:8px; white-space:pre-wrap; }
+  .msg { border-bottom:1px solid #ddd; padding:6px 0; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<!-- Local stand-in for chatgpt.com used only to test pasting/sending.
+     The composer uses the same element id as chatgpt.com ("prompt-textarea"). -->
+<div role="log" aria-label="Sent messages" id="log"></div>
+<div id="prompt-textarea" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message"></div>
+<script>
+const box = document.getElementById("prompt-textarea");
+box.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    const d = document.createElement("div");
+    d.className = "msg";
+    d.textContent = "SENT: " + box.innerText.trim();
+    document.getElementById("log").appendChild(d);
+    box.textContent = "";
+  }
+});
+</script>
+</body>
+</html>

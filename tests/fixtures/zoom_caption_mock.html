@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zoom Meeting</title>
+<style>
+  body { background:#1a1a1a; color:#fff; font:16px Arial, sans-serif; margin:0; height:100vh; }
+  .video { height:65vh; display:flex; align-items:center; justify-content:center; color:#888; }
+  .live-transcription-subtitle__box { position:absolute; left:15%; right:15%; bottom:14%;
+      background:rgba(0,0,0,.7); padding:8px 12px; font-size:22px; }
+</style>
+</head>
+<body>
+<!-- Mock of the Zoom web client (app.zoom.us) caption DOM for local UIA testing only.
+     Zoom shows one subtitle box whose text is replaced as speech continues. -->
+<div class="video" aria-label="Video">Mock Zoom video</div>
+<button aria-label="Mute">Mute</button>
+<div class="live-transcription-subtitle__box">
+  <span class="live-transcription-subtitle__item" id="item"></span>
+</div>
+<script>
+const script = [
+  "Raj Patel: How do you",
+  "Raj Patel: How do you handle back pressure",
+  "Raj Patel: How do you handle back pressure in Kafka consumers?",
+  "You: I would pause",
+  "You: I would pause the partition and scale consumers.",
+  "Raj Patel: And how would you",
+  "Raj Patel: And how would you monitor consumer lag?",
+];
+let i = 0;
+function render() { document.getElementById("item").textContent = script[i % script.length]; i++; }
+render();
+setInterval(render, 700);
+</script>
+</body>
+</html>

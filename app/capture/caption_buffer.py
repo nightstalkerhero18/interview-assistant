@@ -1,0 +1,523 @@
+"""Rolling caption buffer.
+
+Capture sources (UI Automation, OCR, simulator) deliver *snapshots*: the list
+of caption blocks currently visible in Google Meet, oldest first. Meet keeps
+re-rendering the same block while a person speaks ("Can you explain" ->
+"Can you explain how React" -> "...memoization works?"), revises earlier
+words, and scrolls long captions so the beginning of a block disappears.
+
+This module turns that stream of snapshots into a list of distinct
+paragraphs:
+
+* growth / revision / scrolling of a visible block updates one paragraph,
+* blocks that are still on screen but unchanged are not re-added,
+* paragraphs are never merged across speakers,
+* a paragraph is finalized after a silence, a speaker change or a new block.
+
+Pure Python, no Windows dependencies, fully unit-tested.
+"""
+from __future__ import annotations
+
+import re
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+from typing import Callable, Iterable, Sequence
+
+_WS_RE = re.compile(r"\s+")
+_WORD_CLEAN_RE = re.compile(r"[^\w']+", re.UNICODE)
+# Japanese/Chinese captions have no spaces between words, so each CJK character
+# (and CJK punctuation) is its own token; other scripts are split on whitespace.
+_CJK = "\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef"
+_TOKEN_RE = re.compile(f"\\s*(?:[{_CJK}]|[^\\s{_CJK}]+)")
+_CJK_RE = re.compile(f"[{_CJK}]")
+
+
+@dataclass(frozen=True)
+class CaptionBlock:
+    """One caption block as seen on screen in a single snapshot."""
+    text: str
+    speaker: str | None = None
+
+
+@dataclass
+class Paragraph:
+    id: int
+    speaker: str | None
+    words: list[str]
+    started: float
+    updated: float
+    finalized: bool = False
+    revisions: int = 0
+    # (time, number of words) each time the paragraph changed. Meet keeps a long monologue in
+    # one block, so this tells which part of a paragraph appeared in the last N seconds.
+    marks: list[tuple[float, int]] = field(default_factory=list)
+
+    @property
+    def text(self) -> str:
+        return join_tokens(self.words)
+
+    def words_since(self, cutoff: float) -> list[str]:
+        """The words that appeared at or after ``cutoff``."""
+        if self.updated < cutoff:
+            return []
+        if self.started >= cutoff or not self.marks:
+            return list(self.words)
+        known = 0
+        for t, n in self.marks:
+            if t < cutoff:
+                known = n
+            else:
+                break
+        return list(self.words[min(known, len(self.words)):])
+
+
+@dataclass
+class CapturedQuestion:
+    text: str                     # what is sent to the model as the question
+    paragraphs: list[Paragraph]
+    context: str = ""             # optional preceding conversation (short)
+    speakers: list[str] = field(default_factory=list)
+    captured_at: float = field(default_factory=time.time)
+    full_text: str = ""           # everything captured, when ``text`` is only the last question
+
+
+def split_sentences(text: str) -> list[str]:
+    from app.processing.question_extractor import split_sentences as _split
+    return _split(text)
+
+
+def extract_last_question(text: str, max_chars: int = 240) -> str:
+    """Kept for compatibility; see app.processing.question_extractor."""
+    from app.processing.question_extractor import extract_latest_question
+    return extract_latest_question(text, max_chars)
+
+
+def page_captions_question(blocks, max_chars: int = 12000) -> "CapturedQuestion | None":
+    """All caption blocks shown on the meeting page, unchanged, as "Speaker: text" lines."""
+    lines = [f"{b.speaker}: {normalize_text(b.text)}" if b.speaker else normalize_text(b.text)
+             for b in blocks if normalize_text(b.text)]
+    if not lines:
+        return None
+    text = "\n".join(lines)
+    if len(text) > max_chars:  # keep the newest part
+        text = "…" + text[-(max_chars - 1):]
+    speakers = []
+    for b in blocks:
+        if b.speaker and b.speaker not in speakers:
+            speakers.append(b.speaker)
+    return CapturedQuestion(text=text, paragraphs=[], speakers=speakers, full_text=text)
+
+
+def last_sentences_question(blocks, count: int = 3, max_chars: int = 800) -> "CapturedQuestion | None":
+    """Only the last ``count`` caption sentences (newest blocks first), as "Speaker: text" lines.
+
+    ``blocks`` are objects with ``speaker`` and ``text`` (caption blocks or paragraphs).
+    Keeps the message short so ChatGPT answers faster.
+    """
+    picked: list[tuple[str, list[str]]] = []
+    need = max(1, int(count))
+    for b in reversed(list(blocks)):
+        if need <= 0:
+            break
+        sentences = split_sentences(b.text)
+        if not sentences:
+            continue
+        take = sentences[-need:]
+        need -= len(take)
+        picked.append((b.speaker or "", take))
+    if not picked:
+        return None
+    picked.reverse()
+    lines = []
+    for spk, sents in picked:
+        body = " ".join(sents)
+        lines.append(f"{spk}: {body}" if spk else body)
+    text = "\n".join(lines)
+    if len(text) > max_chars:  # one very long unpunctuated sentence: keep the newest part
+        text = "…" + text[-(max_chars - 1):]
+    speakers = []
+    for spk, _ in picked:
+        if spk and spk not in speakers:
+            speakers.append(spk)
+    return CapturedQuestion(text=text, paragraphs=[], speakers=speakers, full_text=text)
+
+
+def normalize_text(text: str) -> str:
+    return _WS_RE.sub(" ", text or "").strip()
+
+
+def tokenize(text: str) -> list[str]:
+    """Words for space-separated languages, single characters for CJK.
+
+    A token keeps the space that preceded it (" ai"), so joining restores the
+    original spacing, e.g. "いつから aiエンジニア".
+    """
+    tokens = _TOKEN_RE.findall(normalize_text(text))
+    if tokens:
+        tokens[0] = tokens[0].lstrip()
+    return tokens
+
+
+def join_tokens(tokens: Sequence[str]) -> str:
+    """Inverse of tokenize. Tokens without a leading space that join two non-CJK
+    words (merged from different snapshots) still get one."""
+    out: list[str] = []
+    for tok in tokens:
+        if out and not tok[:1].isspace() and not (_CJK_RE.match(tok) or _CJK_RE.match(out[-1][-1:])):
+            out.append(" ")
+        out.append(tok)
+    return "".join(out).strip()
+
+
+_INLINE_SPEAKER_RE = re.compile(r"^((?:[A-Z][\w'.-]*)(?: [A-Z][\w'.-]*){0,3}|You):\s+(\S.*)$")
+
+
+def split_inline_speaker(text: str) -> tuple[str | None, str]:
+    """'Jane Doe: How would you…' -> ('Jane Doe', 'How would you…') (Zoom style).
+
+    Only name-like prefixes (1–4 capitalized words, or 'You') are split off;
+    anything else is returned unchanged with no speaker.
+    """
+    m = _INLINE_SPEAKER_RE.match(text.strip())
+    if not m:
+        return None, text
+    return m.group(1), m.group(2)
+
+
+def _key(word: str) -> str:
+    """Comparison key for a word: case/punctuation-insensitive (punctuation-only tokens keep themselves)."""
+    return _WORD_CLEAN_RE.sub("", word.lower()) or word.strip()
+
+
+def _keys(words: Sequence[str]) -> list[str]:
+    return [_key(w) for w in words]
+
+
+def _same_speaker(a: str | None, b: str | None) -> bool:
+    if a is None or b is None:
+        return True  # unknown speaker never blocks a match, but is never invented either
+    return a.strip().casefold() == b.strip().casefold()
+
+
+def merge_words(old: list[str], new: list[str], head_tolerance: int = 3,
+                allow_revision: bool = True, fuzzy_ratio: float = 0.85) -> list[str] | None:
+    """Try to interpret ``new`` as an update of ``old``.
+
+    Returns the merged word list, or ``None`` if ``new`` is unrelated.
+    Handles: identical text, pure growth, revision of trailing/leading words,
+    OCR misreads, and scrolled windows (``new`` starts somewhere inside ``old``).
+
+    With ``allow_revision=False`` (used for finished paragraphs) ``new`` may
+    only continue ``old``; near-duplicates are absorbed (``old`` returned).
+    """
+    if not old:
+        return list(new)
+    if not new:
+        return list(old)
+    ok, nk = _keys(old), _keys(new)
+    if ok == nk:
+        return list(new)  # same words, maybe different punctuation/casing -> take latest
+    sm = SequenceMatcher(None, ok, nk, autojunk=False)
+    # Same sentence with a few words revised / misread (Meet corrections, OCR noise)
+    if min(len(ok), len(nk)) >= 5 and sm.ratio() >= fuzzy_ratio:
+        return list(new) if allow_revision else list(old)
+    # Rolling window (Live Captions, long Meet blocks): the end of ``old`` is the start of ``new``.
+    # Checked explicitly because the longest common run can be an earlier, equally long repeat
+    # ("…てください。" vs "経験について") and then the continuation would be missed.
+    min_overlap = 6 if _CJK_RE.match(old[0][:1] or "") or _CJK_RE.match(new[0][:1] or "") else 3
+    need_overlap = min(min_overlap, len(ok), len(nk))
+    for start in range(0, min(head_tolerance, len(nk) - 1) + 1):
+        for k in range(min(len(ok), len(nk) - start), need_overlap - 1, -1):
+            if ok[-k:] == nk[start:start + k]:
+                if len(ok) - k <= start:
+                    return list(new)  # growth, or Meet revised the first words: keep the new version
+                return list(old) + list(new[start + k:])  # the start of old scrolled away
+    m = sm.find_longest_match(0, len(ok), 0, len(nk))
+    if m.size == 0:
+        return None
+    # CJK tokens are single characters, so demand a longer overlap before calling it the same text.
+    min_overlap = 6 if _CJK_RE.match(old[0][:1] or "") or _CJK_RE.match(new[0][:1] or "") else 3
+    need = min(min_overlap, len(ok), len(nk))
+    if m.size < need:
+        return None
+    a_end = m.a + m.size
+    # ``new`` fully contained in ``old`` (old block still visible, or a scrolled view)
+    if m.size == len(nk):
+        return list(old)
+    # The match must start near the beginning of ``new`` (new continues from it)
+    if m.b > head_tolerance:
+        return None
+    if not allow_revision and a_end < len(ok):
+        return None
+    # ...and reach (close to) the end of ``old`` (otherwise it's a recap, not a continuation)
+    if a_end < len(ok) - 2:
+        # allow revision of the tail: enough of old matched overall
+        ratio_matched = sum(b.size for b in sm.get_matching_blocks()) / max(len(ok), 1)
+        if not (m.a <= head_tolerance and ratio_matched >= 0.6):
+            return None
+    # new covers from the beginning -> take new entirely (keeps Meet's revisions)
+    prefix_len = max(0, m.a - m.b)
+    return list(old[:prefix_len]) + list(new)
+
+
+class CaptionBuffer:
+    """Thread-safe rolling buffer of caption paragraphs."""
+
+    def __init__(
+        self,
+        max_paragraphs: int = 40,
+        finalize_after_s: float = 1.6,
+        match_lookback: int = 8,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        self._paras: deque[Paragraph] = deque(maxlen=max_paragraphs)
+        # Paragraphs that fell out of the rolling buffer, kept (text only, never sent anywhere)
+        # so the whole interview can be saved as a transcript at the end.
+        self._archive: list[Paragraph] = []
+        self._finalize_after = finalize_after_s
+        self._lookback = match_lookback
+        self._clock = clock
+        self._lock = threading.RLock()
+        self._next_id = 1
+        self.version = 0                 # increments on every content change
+        self.last_text_time: float | None = None
+        self.last_content_change: float = 0.0   # clock time of the last caption text change
+
+    # ------------------------------------------------------------ updating
+    def update(self, blocks: Iterable[CaptionBlock], now: float | None = None) -> bool:
+        """Apply one snapshot. Returns True if the buffer content changed."""
+        now = self._clock() if now is None else now
+        changed = False
+        with self._lock:
+            for block in blocks:
+                words = tokenize(block.text)
+                if not words:
+                    continue
+                speaker = normalize_text(block.speaker) if block.speaker else None
+                self.last_text_time = now
+                if self._apply_block(speaker or None, words, now):
+                    changed = True
+                    self.last_content_change = now
+            if self._finalize_stale(now):
+                changed = True
+            if changed:
+                self.version += 1
+        return changed
+
+    def _apply_block(self, speaker: str | None, words: list[str], now: float) -> bool:
+        candidates = list(self._paras)[-self._lookback:]
+        # newest first: the most recent paragraph is the most likely match
+        for para in reversed(candidates):
+            if not _same_speaker(para.speaker, speaker):
+                continue
+            merged = merge_words(para.words, words, allow_revision=not para.finalized)
+            if merged is None:
+                continue
+            if _keys(merged) == _keys(para.words) and merged == para.words:
+                return False  # unchanged block still on screen
+            if _keys(merged) == _keys(para.words):
+                para.words = merged  # punctuation/casing refinement only
+                para.updated = now
+                para.marks.append((now, len(merged)))
+                return True
+            # only a non-final paragraph, or the newest one of this speaker, may grow
+            if para.finalized and para is not self._latest_for(para.speaker):
+                return False
+            para.words = merged
+            para.updated = now
+            para.marks.append((now, len(merged)))
+            if len(para.marks) > 4000:
+                del para.marks[:2000]
+            para.revisions += 1
+            if para.finalized:
+                para.finalized = False  # speaker resumed after a pause
+            if para.speaker is None and speaker:
+                para.speaker = speaker
+            return True
+        # Exact duplicate of a recent paragraph from another (unknown) source -> ignore
+        nk = " ".join(_keys(words))
+        for para in candidates:
+            if nk and nk in " ".join(_keys(para.words)):
+                return False
+        # Genuinely new paragraph: everything before it is complete
+        for para in self._paras:
+            para.finalized = True
+        if self._paras.maxlen is not None and len(self._paras) == self._paras.maxlen:
+            old = self._paras[0]
+            self._archive.append(Paragraph(old.id, old.speaker, list(old.words), old.started, old.updated, True))
+        self._paras.append(Paragraph(self._next_id, speaker, words, now, now, marks=[(now, len(words))]))
+        self._next_id += 1
+        return True
+
+    def _latest_for(self, speaker: str | None) -> Paragraph | None:
+        for para in reversed(self._paras):
+            if _same_speaker(para.speaker, speaker):
+                return para
+        return None
+
+    def _finalize_stale(self, now: float) -> bool:
+        changed = False
+        for para in self._paras:
+            if not para.finalized and now - para.updated >= self._finalize_after:
+                para.finalized = True
+                changed = True
+        return changed
+
+    def tick(self, now: float | None = None) -> bool:
+        """Finalize paragraphs after silence (call when no captions are visible)."""
+        now = self._clock() if now is None else now
+        with self._lock:
+            changed = self._finalize_stale(now)
+            if changed:
+                self.version += 1
+            return changed
+
+    def clear(self) -> None:
+        """Start over: forget the rolling buffer and the archived interview."""
+        with self._lock:
+            self._paras.clear()
+            self._archive.clear()
+            self.version += 1
+
+    def all_paragraphs(self) -> list[Paragraph]:
+        """Every paragraph since the start (or the last clear): archive + rolling buffer, oldest first."""
+        with self._lock:
+            archived = [Paragraph(p.id, p.speaker, list(p.words), p.started, p.updated, True)
+                        for p in self._archive]
+        return archived + self.paragraphs()
+
+    def now(self) -> float:
+        return self._clock()
+
+    # ------------------------------------------------------------- reading
+    def paragraphs(self) -> list[Paragraph]:
+        with self._lock:
+            return [Paragraph(p.id, p.speaker, list(p.words), p.started, p.updated,
+                              p.finalized, p.revisions, list(p.marks)) for p in self._paras]
+
+    def recent_captions(self, seconds: float, now: float | None = None) -> list[tuple[str | None, str]]:
+        """(speaker, text) for the last ``seconds`` of caption activity, oldest first.
+
+        The window ends at the latest caption words, not at the key press: in a real call
+        the user paused >30 s before pressing and a press-anchored window came back empty.
+        """
+        now = self._clock() if now is None else now
+        anchor = min(now, self.last_content_change) if self.last_content_change else now
+        cutoff = anchor - seconds
+        out: list[tuple[str | None, str]] = []
+        for p in self.paragraphs():
+            words = p.words_since(cutoff)
+            text = join_tokens(words)
+            if text:
+                out.append((p.speaker, text))
+        return out
+
+    def build_recent_question(self, seconds: float, max_chars: int = 4000,
+                              now: float | None = None) -> CapturedQuestion | None:
+        """The original captions of the last ``seconds`` as "Speaker: text" lines (newest kept if too long)."""
+        recent = self.recent_captions(seconds, now)
+        if not recent:
+            return None
+        lines = [f"{spk}: {txt}" if spk else txt for spk, txt in recent]
+        text = "\n".join(lines)
+        if len(text) > max_chars:
+            text = "…" + text[-(max_chars - 1):]
+        speakers = []
+        for spk, _ in recent:
+            if spk and spk not in speakers:
+                speakers.append(spk)
+        return CapturedQuestion(text=text, paragraphs=[], speakers=speakers, full_text=text)
+
+    def transcript_text(self) -> str:
+        """The rolling buffer as "Speaker: text" lines (all speakers, you included)."""
+        return "\n".join(f"{p.speaker or 'Unknown'}: {p.text}" for p in self.paragraphs())
+
+    def completed_paragraphs(self, n: int = 2) -> list[Paragraph]:
+        return [p for p in self.paragraphs() if p.finalized][-n:]
+
+    def build_question(
+        self,
+        n: int = 2,
+        self_names: Sequence[str] = ("You",),
+        context_paragraphs: int = 1,
+        max_context_chars: int = 600,
+        last_sentence_only: bool = False,
+        max_question_chars: int = 240,
+    ) -> CapturedQuestion | None:
+        """Latest ``n`` distinct paragraphs, preferring the interviewer.
+
+        The in-progress paragraph is included: people usually press the
+        hotkey right as the interviewer finishes speaking. Paragraphs spoken
+        by the user (``self_names``, Meet labels them "You") are skipped
+        when other speakers exist; a user paragraph between interviewer
+        paragraphs marks a question boundary.
+        """
+        paras = self.paragraphs()
+        if not paras:
+            return None
+        selves = {s.casefold() for s in self_names if s}
+
+        def is_self(p: Paragraph) -> bool:
+            return bool(p.speaker) and p.speaker.casefold() in selves
+
+        has_others = any(not is_self(p) for p in paras)
+        chosen: list[Paragraph] = []
+        idx = len(paras) - 1
+        while idx >= 0 and len(chosen) < n:
+            p = paras[idx]
+            if has_others and is_self(p):
+                if chosen:
+                    break  # the user's own answer separates questions
+            else:
+                chosen.append(p)
+            idx -= 1
+        if not chosen:
+            return None
+        chosen.reverse()
+
+        # Remove repeated fragments between chosen paragraphs.
+        deduped: list[Paragraph] = []
+        for p in chosen:
+            pk = " ".join(_keys(p.words))
+            if deduped:
+                prev = deduped[-1]
+                prevk = " ".join(_keys(prev.words))
+                if pk and pk in prevk:
+                    continue
+                if prevk and prevk in pk and _same_speaker(prev.speaker, p.speaker):
+                    deduped[-1] = p
+                    continue
+                if _same_speaker(prev.speaker, p.speaker):
+                    merged = merge_words(prev.words, p.words)
+                    if merged is not None and len(merged) < len(prev.words) + len(p.words):
+                        deduped[-1] = Paragraph(prev.id, prev.speaker or p.speaker, merged,
+                                                prev.started, p.updated, p.finalized)
+                        continue
+            deduped.append(p)
+
+        speakers = [p.speaker for p in deduped if p.speaker]
+        distinct = []
+        for s in speakers:
+            if s not in distinct:
+                distinct.append(s)
+        if len(distinct) <= 1:
+            text = " ".join(p.text for p in deduped)
+            if distinct:
+                text = f"{distinct[0]}: {text}"
+        else:
+            text = "\n".join(f"{p.speaker or 'Unknown'}: {p.text}" for p in deduped)
+
+        if last_sentence_only:
+            question = extract_last_question(" ".join(p.text for p in deduped), max_question_chars)
+            return CapturedQuestion(text=question, paragraphs=deduped, speakers=distinct, full_text=text)
+
+        # Short preceding context (may include the user's own words).
+        first_idx = next(i for i, p in enumerate(paras) if p.id == chosen[0].id)
+        ctx_paras = paras[max(0, first_idx - context_paragraphs):first_idx] if context_paragraphs else []
+        context = "\n".join(f"{p.speaker or 'Unknown'}: {p.text}" for p in ctx_paras)
+        if len(context) > max_context_chars:
+            context = "…" + context[-max_context_chars:]
+        return CapturedQuestion(text=text, paragraphs=deduped, context=context, speakers=distinct)

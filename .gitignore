@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+build/
+dist/
+.pytest_cache/
+pytest-cache-files-*/
+*.zip
+*.log
+.vscode/
+.idea/

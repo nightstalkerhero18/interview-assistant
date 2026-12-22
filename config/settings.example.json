@@ -1,0 +1,83 @@
+{
+  "_comment": "Copy to %APPDATA%\\MeetAIAssistant\\settings.json to pre-configure, or just use the Settings window. The OpenAI API key is never stored here (Windows Credential Manager / .env).",
+  "answer_mode": "standard",
+  "answer_style": "- Answer in natural, spoken Japanese: professional but friendly.\n- Put the key terms first, then short, clear sentences.\n- Usually 30–60 seconds when spoken aloud.\n- Talk about my actual software engineering experience; use specific technical terms when needed.\n- Avoid clichés and exaggerated claims. Never invent experience I do not have.\n- Answer only the latest question.\n- If the interviewer is explaining something rather than asking, reply with a brief acknowledgment.",
+  "answer_target": "chatgpt",
+  "auto_fallback_after_s": 10.0,
+  "base_url": "",
+  "caption_buffer_paragraphs": 40,
+  "caption_class_hints": [
+    "live-transcription-subtitle"
+  ],
+  "caption_ignore_strings": [
+    "arrow_downward",
+    "Jump to bottom",
+    "Caption settings",
+    "settings",
+    "close"
+  ],
+  "caption_min_wait_ms": 1500,
+  "caption_region_names": [
+    "Captions"
+  ],
+  "caption_settle_ms": 600,
+  "captions_folder": "",
+  "capture_interval_ms": 250,
+  "capture_mode": "auto",
+  "chatgpt_auto_send": false,
+  "chatgpt_hwnd": 0,
+  "chatgpt_keep_on_top": false,
+  "chatgpt_restore_focus": true,
+  "company_name": "",
+  "confirm_conversation": true,
+  "duplicate_similarity": 0.9,
+  "extra_context": "",
+  "font_size": 12,
+  "hotkeys": {
+    "ask": "ctrl+enter",
+    "regenerate": "ctrl+shift+r",
+    "copy": "ctrl+shift+c",
+    "toggle_window": "ctrl+shift+h",
+    "pause": "ctrl+shift+p",
+    "send_chatgpt": "ctrl+shift+enter"
+  },
+  "include_context_paragraphs": 1,
+  "industry": "",
+  "job_description_file": "",
+  "log_level": "INFO",
+  "max_output_tokens": 900,
+  "max_question_chars": 240,
+  "min_send_interval_s": 2.0,
+  "model": "gpt-4.1-mini",
+  "no_activate": true,
+  "ocr_capture_method": "window",
+  "ocr_language": "ja-JP",
+  "ocr_region": {
+    "left": 0.05,
+    "top": 0.58,
+    "width": 0.75,
+    "height": 0.3,
+    "calibrated": false
+  },
+  "ocr_speaker_heuristic": true,
+  "opacity": 0.94,
+  "paragraph_finalize_s": 1.6,
+  "question_from_anyone": true,
+  "question_paragraphs": 2,
+  "reasoning_effort": "",
+  "request_timeout_s": 45.0,
+  "resume_file": "",
+  "review_before_send": false,
+  "save_captions": true,
+  "save_transcript": false,
+  "self_speaker_names": [
+    "You"
+  ],
+  "send_mode": "screen_lines",
+  "screen_line_count": 3,
+  "last_sentence_count": 3,
+  "settings_version": 6,
+  "tech_stack": "",
+  "theme": "system",
+  "window_hwnd": 0
+}

@@ -1,0 +1,204 @@
+"""Offscreen smoke tests for the PySide6 widgets (no display needed)."""
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+from PIL import Image
+
+pytest.importorskip("PySide6")
+from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
+
+from app.config.settings import OcrRegion, Settings, SettingsStore  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+def test_floating_window_streaming_render(qapp):
+    from app.gui.floating_window import FloatingWindow
+    w = FloatingWindow(theme="dark", font_pt=13, opacity=0.9, no_activate=True)
+    w.set_question("Jane: What is CQRS?")
+    w.clear_answer("")
+    for chunk in ["**CQRS**", "\n\nIt separates ", "reads from writes."]:
+        w.append_answer(chunk)
+    w._flush_answer()
+    assert "separates reads from writes" in w.answer_view.toPlainText()
+    w.set_capture_indicator("receiving", "Windows Accessibility", True)
+    assert w.method_label.text() == "Windows Accessibility"
+    w.apply_appearance("light", 10, 0.5)
+    assert abs(w.windowOpacity() - 0.5) < 0.01
+
+
+def test_settings_dialog_save_roundtrip(qapp, tmp_path):
+    from app.gui.settings_window import SettingsDialog
+    s = Settings(company_name="Acme", capture_interval_ms=300, answer_target="chatgpt")
+    dlg = SettingsDialog(s, window_lister=lambda: [])
+    dlg.company.setText("Globex")
+    dlg.hk_ask.setText("ctrl+alt+enter")
+    dlg.line_count.setValue(2)
+    dlg.capture_mode.setCurrentIndex(dlg.capture_mode.findData("livecaptions"))
+    dlg._save()
+    assert dlg.result() == QDialog.Accepted
+    assert dlg.s.company_name == "Globex"
+    assert dlg.s.hotkeys.ask == "ctrl+alt+enter"
+    assert (dlg.s.send_mode, dlg.s.screen_line_count, dlg.s.capture_mode) == ("screen_lines", 2, "livecaptions")
+    assert dlg.s.capture_interval_ms == 300  # options no longer shown keep their values
+    assert s.company_name == "Acme"  # original untouched until applied
+    store = SettingsStore(tmp_path / "settings.json")
+    store.save(dlg.s)
+    assert store.load().company_name == "Globex"
+    assert "api_key" not in (tmp_path / "settings.json").read_text()
+
+
+def test_settings_dialog_rejects_bad_hotkey(qapp, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from app.gui.settings_window import SettingsDialog
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
+    dlg = SettingsDialog(Settings(), window_lister=lambda: [])
+    dlg.hk_pause.setText("enter")  # no modifier
+    dlg._save()
+    assert dlg.result() != QDialog.Accepted
+
+
+def test_region_calibration_dialog(qapp):
+    from PySide6.QtCore import QRect
+
+    from app.gui.settings_window import RegionCalibrationDialog
+    img = Image.new("RGB", (1600, 900), "gray")
+    dlg = RegionCalibrationDialog(img, OcrRegion())
+    lw, lh = dlg._label.width(), dlg._label.height()
+    dlg._label.selection = QRect(int(lw * 0.1), int(lh * 0.7), int(lw * 0.6), int(lh * 0.2))
+    dlg._ok()
+    r = dlg.region
+    assert r.calibrated
+    assert abs(r.left - 0.1) < 0.01 and abs(r.top - 0.7) < 0.01
+    assert abs(r.width - 0.6) < 0.01 and abs(r.height - 0.2) < 0.01
+
+
+def test_settings_corrupt_file_falls_back(tmp_path):
+    p = tmp_path / "settings.json"
+    p.write_text("{not json", encoding="utf-8")
+    s = SettingsStore(p).load()
+    assert s.model and s.capture_interval_ms == 250
+    assert (tmp_path / "settings.corrupt.json").exists()
+
+
+def test_settings_validation_clamps():
+    s = Settings.from_dict({"capture_interval_ms": 1, "opacity": 5, "answer_mode": "huge",
+                            "hotkeys": {"ask": "alt+a", "bogus": 1}, "ocr_region": {"left": 2}})
+    assert s.capture_interval_ms == 50 and s.opacity == 1.0 and s.answer_mode == "standard"
+    assert s.hotkeys.ask == "alt+a"
+    assert 0 <= s.ocr_region.left < 1
+
+
+def test_settings_dialog_chatgpt_fields(qapp):
+    from app.chatgpt.bridge import ChatGPTWindow
+    from app.gui.settings_window import SettingsDialog
+    dlg = SettingsDialog(Settings(), window_lister=lambda: [],
+                         chatgpt_lister=lambda: [ChatGPTWindow(4242, "ChatGPT", "desktop")])
+    dlg.chatgpt_combo.setCurrentIndex(dlg.chatgpt_combo.findData(4242))
+    dlg.auto_send.setChecked(True)
+    dlg.keep_on_top.setChecked(True)
+    dlg._save()
+    assert dlg.result() == QDialog.Accepted
+    s = dlg.s
+    assert (s.chatgpt_hwnd, s.chatgpt_auto_send, s.chatgpt_keep_on_top) == (4242, True, True)
+    assert s.hotkeys.send_chatgpt == "ctrl+shift+enter"
+
+
+def test_ctrl_enter_waits_for_last_caption_words(qapp):
+    """Meet shows words late; Ctrl+Enter must not grab the caption before the last sentence lands."""
+    import time as _time
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QEventLoop, QObject, QTimer
+
+    from app.capture.caption_buffer import CaptionBlock, CaptionBuffer
+    from app.controller import AppController
+
+    class Host(QObject):
+        MAX_CAPTION_WAIT_S = AppController.MAX_CAPTION_WAIT_S
+
+    host = Host()
+    host.settings = SimpleNamespace(caption_settle_ms=300, caption_min_wait_ms=0)
+    host.buffer = CaptionBuffer()
+    host.window = SimpleNamespace(set_status=lambda *a: None)
+    host.dashboard = SimpleNamespace(set_send_status=lambda *a: None)
+    host.buffer.update([CaptionBlock("いつから日本語。 習いましたか？", "You")])
+    seen = []
+    AppController._after_captions_settle(host, lambda: seen.append(host.buffer.paragraphs()[-1].text))
+    # the last sentence arrives 150 ms after the key press
+    QTimer.singleShot(150, lambda: host.buffer.update(
+        [CaptionBlock("いつから日本語。 習いましたか？ あなたはおいくつですか？", "You")]))
+    loop = QEventLoop()
+    QTimer.singleShot(900, loop.quit)
+    loop.exec()
+    assert seen and seen[0].endswith("あなたはおいくつですか？")
+
+    # captions already quiet: runs immediately
+    host.buffer.last_content_change = _time.monotonic() - 5
+    ran = []
+    AppController._after_captions_settle(host, lambda: ran.append(1))
+    assert ran == [1]
+
+
+def test_ctrl_enter_waits_even_when_captions_look_quiet(qapp):
+    """Real call 17:26:02: press came before Meet showed ANY of the last sentence; it was sent 2 ms later."""
+    import time as _time
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QEventLoop, QObject, QTimer
+
+    from app.capture.caption_buffer import CaptionBlock, CaptionBuffer
+    from app.controller import AppController
+
+    class Host(QObject):
+        MAX_CAPTION_WAIT_S = AppController.MAX_CAPTION_WAIT_S
+
+    host = Host()
+    host.settings = SimpleNamespace(caption_settle_ms=200, caption_min_wait_ms=600)
+    host.buffer = CaptionBuffer()
+    host.window = SimpleNamespace(set_status=lambda *a: None)
+    host.dashboard = SimpleNamespace(set_send_status=lambda *a: None)
+    host.buffer.update([CaptionBlock("どうですか？ あなたの名前は何ですか？", "You")])
+    host.buffer.last_content_change = _time.monotonic() - 5   # captions quiet for 5 s at the press
+    seen = []
+    AppController._after_captions_settle(host, lambda: seen.append(host.buffer.paragraphs()[-1].text))
+    assert seen == []  # did not send instantly
+    QTimer.singleShot(400, lambda: host.buffer.update(
+        [CaptionBlock("どうですか？ あなたの名前は何ですか？ いつから日本語を習いましたか？", "You")]))
+    loop = QEventLoop()
+    QTimer.singleShot(1200, loop.quit)
+    loop.exec()
+    assert seen and seen[0].endswith("いつから日本語を習いましたか？")
+
+
+def test_chatgpt_mode_has_one_window(tmp_path):
+    """With answers in ChatGPT, only the dashboard is shown; errors go there too."""
+    from app.config.settings import SettingsStore
+    from app.controller import AppController
+    app = QApplication.instance() or QApplication([])
+    store = SettingsStore(tmp_path / "settings.json")
+    s = store.load()
+    s.captions_folder = str(tmp_path / "caps")
+    store.save(s)
+    c = AppController(app, store, simulate=True, fake_ai=False)
+    try:
+        assert c.settings.answer_target == "chatgpt"
+        c.worker.start = lambda: None
+        c.hotkeys.start = lambda: None
+        c.start()
+        assert c.dashboard.isVisible() and not c.window.isVisible()
+        assert c.dashboard.answer_btn.isHidden()
+        c.dashboard.hide()
+        c._ensure_visible()  # e.g. "no captions" error after Ctrl+Enter
+        assert c.dashboard.isVisible() and not c.window.isVisible()
+        c.toggle_pause()
+        assert c.dashboard.pause_btn.text() == "Resume capture"
+    finally:
+        c.dashboard.hide()
+        c.engine.shutdown()
