@@ -8,7 +8,6 @@ for pkg in ("uiautomation", "comtypes", "winrt"):
     binaries += b
     hiddenimports += h
 hiddenimports += collect_submodules("keyring.backends")
-hiddenimports += ["win32timezone"]
 
 a = Analysis(
     ["main.py"],

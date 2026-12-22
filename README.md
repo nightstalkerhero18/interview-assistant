@@ -288,7 +288,7 @@ submit). ChatGPT's own reply time is server-side and outside the app's control.
 ## Project layout
 
 ```text
-main.py                     entry point; setup.bat / launch.bat / build_exe.bat at the root
+main.py                     entry point; setup.bat / launch.bat / run_tests.bat / build_exe.bat at the root
 app/controller.py           Ctrl+Enter flow: wait → extract → dedupe → review → confirm → paste
 app/capture/                chrome_detector, accessibility_capture, ocr_capture, screen_capture,
                             caption_buffer (rolling buffer, merging), capture_worker
@@ -309,7 +309,7 @@ scripts/                    uia_mock_test.py, chatgpt_mock_test.py (developer ch
 
 **Verified on this machine:**
 
-* 193 automated tests pass (`scripts\run_tests.bat`; 2 of them run only on Windows). They cover
+* 193 automated tests pass (`run_tests.bat`; 2 of them run only on Windows). They cover
   caption merging, English text (and CJK text, which is still parsed), speaker handling, question extraction (including the spec example), duplicate detection, the
   Ctrl+Enter flow in the real controller, the ChatGPT safety checks, settings and the GUI.
 * Real Google Meet calls: caption capture and question extraction (see the table above).

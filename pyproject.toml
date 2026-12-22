@@ -1,7 +1,7 @@
 [project]
 name = "google-meet-ai-assistant"
 version = "1.0.0"
-description = "Windows desktop assistant that reads Google Meet captions and streams interview answers from OpenAI"
+description = "Windows desktop assistant that reads Google Meet captions and pastes the interviewer's question into your ChatGPT conversation (English interviews)"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
