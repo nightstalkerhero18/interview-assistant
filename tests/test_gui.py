@@ -53,6 +53,15 @@ def test_settings_dialog_save_roundtrip(qapp, tmp_path):
     assert "api_key" not in (tmp_path / "settings.json").read_text()
 
 
+def test_settings_dialog_saves_pasted_job_description(qapp):
+    from app.gui.settings_window import SettingsDialog
+    dlg = SettingsDialog(Settings(job_description_file=r"C:\missing\jd.pdf"), window_lister=lambda: [])
+    dlg.jd_text.setPlainText("  Senior Backend Engineer\nGo, Kubernetes, PostgreSQL  ")
+    dlg._save()  # the missing file is not an error: the pasted text is used instead
+    assert dlg.result() == QDialog.Accepted
+    assert dlg.s.job_description_text == "Senior Backend Engineer\nGo, Kubernetes, PostgreSQL"
+
+
 def test_settings_dialog_rejects_bad_hotkey(qapp, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 

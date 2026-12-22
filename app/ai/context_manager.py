@@ -35,7 +35,12 @@ def read_document(path: str | Path, max_chars: int) -> str:
     except Exception as exc:
         log.warning("Could not read %s: %s", p.name, type(exc).__name__)
         return ""
-    text = "\n".join(line.rstrip() for line in text.splitlines())
+    return clean_text(text, max_chars)
+
+
+def clean_text(text: str, max_chars: int) -> str:
+    """Trailing spaces and extra blank lines removed, truncated to ``max_chars``."""
+    text = "\n".join(line.rstrip() for line in (text or "").splitlines())
     while "\n\n\n" in text:
         text = text.replace("\n\n\n", "\n\n")
     text = text.strip()
@@ -89,5 +94,7 @@ class ContextManager:
             tech_stack=settings.tech_stack.strip(),
             extra=settings.extra_context.strip(),
             resume=self._cached_read(settings.resume_file, MAX_RESUME_CHARS),
-            job_description=self._cached_read(settings.job_description_file, MAX_JD_CHARS),
+            # Pasted text wins; the file is read only when no text was pasted.
+            job_description=(clean_text(settings.job_description_text, MAX_JD_CHARS)
+                             or self._cached_read(settings.job_description_file, MAX_JD_CHARS)),
         )

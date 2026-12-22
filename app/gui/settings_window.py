@@ -164,6 +164,11 @@ class SettingsDialog(QDialog):
         f.addRow("Resume file", _file_row(w, self.resume, "Select resume"))
         self.jd = QLineEdit(self.s.job_description_file)
         f.addRow("Job description file", _file_row(w, self.jd, "Select job description"))
+        self.jd_text = QPlainTextEdit(self.s.job_description_text)
+        self.jd_text.setPlaceholderText("Or paste the job description here. Pasted text is used instead of "
+                                        "the file above.")
+        self.jd_text.setMaximumHeight(110)
+        f.addRow("Job description (paste text)", self.jd_text)
         self.company = QLineEdit(self.s.company_name)
         f.addRow("Company", self.company)
         self.stack = QLineEdit(self.s.tech_stack)
@@ -251,12 +256,14 @@ class SettingsDialog(QDialog):
         s.review_before_send = self.review.isChecked()
         s.resume_file = self.resume.text().strip()
         s.job_description_file = self.jd.text().strip()
+        s.job_description_text = self.jd_text.toPlainText().strip()
         s.company_name = self.company.text().strip()
         s.tech_stack = self.stack.text().strip()
         s.answer_style = self.answer_style.toPlainText().strip()
         s.save_captions = self.save_captions.isChecked()
         s.captions_folder = self.captions_folder.text().strip()
-        for path in (s.resume_file, s.job_description_file):
+        # The job description file is not needed (or checked) when the text was pasted.
+        for path in (s.resume_file, "" if s.job_description_text else s.job_description_file):
             if path and not Path(path).is_file():
                 QMessageBox.warning(self, "File not found", f"Cannot find:\n{path}")
                 return

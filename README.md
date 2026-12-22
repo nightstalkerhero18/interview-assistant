@@ -195,7 +195,7 @@ again closes the running copy.
   when answers go to ChatGPT, because the answer is in the ChatGPT window.
 * **Settings:** only what the ChatGPT workflow needs, in four tabs: **Captions** (caption source,
   meeting window, number of lines, OCR language), **ChatGPT** (window, auto-submit, switch back,
-  keep on top, confirm conversation, preview), **Interview info** (resume, job description,
+  keep on top, confirm conversation, preview), **Interview info** (resume file, job description as a file or pasted text,
   company, tech stack, answer style) and **Hotkeys & files**. Tuning options (waits, timings,
   parser settings, appearance) keep their values in `settings.json`.
 

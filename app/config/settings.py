@@ -217,6 +217,7 @@ class Settings:
     # Interview context
     resume_file: str = ""
     job_description_file: str = ""
+    job_description_text: str = ""      # pasted job description; used instead of the file when set
     company_name: str = ""
     industry: str = ""
     tech_stack: str = ""
