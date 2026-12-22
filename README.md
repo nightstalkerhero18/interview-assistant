@@ -45,6 +45,10 @@ never pastes into ChatGPT.
    your answer style (stored locally, Settings → Interview info), resume and job description into the
    conversation.
 
+   Already prepared a chat by hand (your prompt, resume and job description pasted earlier), or
+   continuing the chat from an earlier interview round? Open that chat and skip this step; Ctrl+Enter
+   works in any conversation and points ChatGPT back to the instructions given earlier in it.
+
 ### During the interview
 
 * After the interviewer's question, press **Ctrl+Enter**.
@@ -111,7 +115,7 @@ them. Send *Send interview setup to ChatGPT* again in a new chat so ChatGPT gets
 ```text
 The last 3 caption lines on screen (Google Meet live captions; may contain transcription errors):
 Sarah: Thank you. Tell me about your experience. How many years have you worked as a full-stack engineer?
-Answer the interviewer's latest question now, following my interview instructions from the start of this chat (tone, structure, the length for this type of question, and the coding or system design format when it applies). Start with the answer itself, ready to read aloud, and use only my real experience from my resume. Do not repeat earlier answers.
+Answer the interviewer's latest question now, following the interview instructions I gave earlier in this chat (tone, structure, the length for this type of question, and the coding or system design format when it applies). Start with the answer itself, ready to read aloud, and use only my real experience from my resume. If the captions also include questions I already answered above, answer only the newest one.
 ```
 
 ### Reading ChatGPT's answer

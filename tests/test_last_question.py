@@ -47,10 +47,11 @@ def test_build_question_last_sentence_only(clock):
     assert msg.splitlines() == [
         "Interviewer's latest question (live Google Meet captions; may contain transcription errors):",
         "Since when have you been working as an AI engineer?",
-        "Answer the interviewer's latest question now, following my interview instructions from the start "
-        "of this chat (tone, structure, the length for this type of question, and the coding or system "
+        "Answer the interviewer's latest question now, following the interview instructions I gave earlier "
+        "in this chat (tone, structure, the length for this type of question, and the coding or system "
         "design format when it applies). Start with the answer itself, ready to read aloud, and use only "
-        "my real experience from my resume. Do not repeat earlier answers.",
+        "my real experience from my resume. If the captions also include questions I already answered "
+        "above, answer only the newest one.",
     ]
 
 

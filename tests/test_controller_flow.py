@@ -144,7 +144,7 @@ def test_ctrl_enter_sends_last_three_screen_lines_by_default(controller):
     assert lines[0].startswith("The last 3 caption lines on screen")
     assert lines[1:3] == ["You: nice to meet you too.", "Sarah: Tell me about your experience."]
     assert lines[3].startswith("Answer the interviewer's latest question")
-    assert "following my interview instructions from the start of this chat" in lines[3]
+    assert "following the interview instructions I gave earlier in this chat" in lines[3]
     assert len(lines) == 4  # nothing after the instruction (no furigana request any more)
 
 
