@@ -1,7 +1,8 @@
 """Compact dashboard: status, selected windows, latest caption/question, send status, toggles."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
                                QPushButton, QVBoxLayout, QWidget)
 
@@ -30,12 +31,35 @@ class DashboardWindow(QWidget):
     send_now_clicked = Signal()
     pause_clicked = Signal()
     closed = Signal()  # X button or Alt+F4
+    on_top_toggled = Signal(bool)
+
+    FULL_SIZE = QSize(560, 620)
+    COMPACT_SIZE = QSize(460, 330)
 
     def __init__(self):
         super().__init__(None, Qt.Window)
         self.setWindowTitle("Meet Interview Assistant — Dashboard")
-        self.resize(560, 620)
+        self.resize(self.FULL_SIZE)
+        self.compact = False
+        self._sizes = {False: self.FULL_SIZE, True: self.COMPACT_SIZE}  # last size of each view
+        self._caption = self._sent = ""
         lay = QVBoxLayout(self)
+
+        top = QHBoxLayout()
+        # The compact view hides the Captions group, so its status is repeated here.
+        self.status_dot = QLabel("●")
+        self.status_label = QLabel("Starting…")
+        self.on_top = QCheckBox("Keep on top")
+        self.on_top.toggled.connect(self._on_top_clicked)
+        self.view_btn = QPushButton("Compact view")
+        self.view_btn.setToolTip("Show only what you need while the interview is running.")
+        self.view_btn.clicked.connect(lambda: self.set_compact(not self.compact))
+        top.addWidget(self.status_dot)
+        top.addWidget(self.status_label)
+        top.addStretch(1)
+        top.addWidget(self.on_top)
+        top.addWidget(self.view_btn)
+        lay.addLayout(top)
 
         meet = QGroupBox("Captions")
         f = QFormLayout(meet)
@@ -95,15 +119,17 @@ class DashboardWindow(QWidget):
         lay.addWidget(gpt)
 
         last = QGroupBox("Latest")
-        h = QFormLayout(last)
+        h = self._latest_form = QFormLayout(last)
         self.caption_label = _value_label()
         self.question_label = _value_label()
+        for lbl in (self.caption_label, self.question_label):
+            lbl.setMinimumHeight(2 * lbl.fontMetrics().lineSpacing())  # else the last line is cut off
         self.send_label = _value_label()
         self.error_label = _value_label()
         self.error_label.setStyleSheet(f"color:{STATUS_COLORS['error']};")
         self.metrics_label = _value_label()
         h.addRow("Recognized caption", self.caption_label)
-        h.addRow("Extracted question", self.question_label)
+        h.addRow("Last text sent", self.question_label)
         h.addRow("Send status", self.send_label)
         h.addRow("Error", self.error_label)
         h.addRow("Timings", self.metrics_label)
@@ -124,7 +150,9 @@ class DashboardWindow(QWidget):
         end.clicked.connect(self.end_interview_clicked)
         lay.addWidget(end)
 
-        buttons = QHBoxLayout()
+        self._bottom_row = QWidget()
+        buttons = QHBoxLayout(self._bottom_row)
+        buttons.setContentsMargins(0, 0, 0, 0)
         # Only used when answers come from the OpenAI API; with ChatGPT the answer is in ChatGPT.
         self.answer_btn = QPushButton("Show / hide AI answer window")
         self.answer_btn.clicked.connect(self.toggle_answer_window_clicked)
@@ -133,11 +161,59 @@ class DashboardWindow(QWidget):
         buttons.addWidget(self.answer_btn)
         buttons.addStretch(1)
         buttons.addWidget(settings)
-        lay.addLayout(buttons)
+        lay.addWidget(self._bottom_row)
+        self._full_only = (meet, gpt, self._bottom_row)
 
     def closeEvent(self, event) -> None:
         super().closeEvent(event)
         self.closed.emit()
+
+    # ---------------------------------------------------------- view, on top
+    def _on_top_clicked(self, on: bool) -> None:
+        self.set_on_top(on)
+        self.on_top_toggled.emit(on)
+
+    def set_on_top(self, on: bool) -> None:
+        """Stay above other windows. Minimizing still works and is kept."""
+        self.on_top.blockSignals(True)
+        self.on_top.setChecked(on)
+        self.on_top.blockSignals(False)
+        if bool(self.windowFlags() & Qt.WindowStaysOnTopHint) == on:
+            return
+        visible, state = self.isVisible(), self.windowState()
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, on)  # Qt hides the window to apply this
+        if visible:
+            self.setWindowState(state)
+            self.show()
+
+    def set_compact(self, compact: bool) -> None:
+        """Compact: only the status line, the "Latest" part, the send/pause buttons and End interview.
+
+        Not remembered: the app always opens in the full view, to set up the next interview.
+        """
+        if compact == self.compact:
+            return
+        if self.isMaximized():
+            self.showNormal()
+        self._sizes[self.compact] = self.size()
+        self.compact = compact
+        for w in self._full_only:
+            w.setVisible(not compact)
+        self._latest_form.setRowVisible(self.metrics_label, not compact)
+        self.view_btn.setText("Full view" if compact else "Compact view")
+        self.layout().activate()  # lets the window become smaller now
+        self.resize(self._sizes[compact])
+        self._keep_on_screen()
+
+    def _keep_on_screen(self) -> None:
+        """Move the window up/left if growing pushed it over the edge of the screen."""
+        frame = self.frameGeometry()
+        screen = QGuiApplication.screenAt(frame.topLeft()) or self.screen()
+        area = screen.availableGeometry()
+        x = max(area.left(), min(frame.left(), area.right() - frame.width() + 1))
+        y = max(area.top(), min(frame.top(), area.bottom() - frame.height() + 1))
+        if (x, y) != (frame.left(), frame.top()):
+            self.move(x, y)
 
     # ------------------------------------------------------------- updates
     def set_toggles(self, auto_submit: bool, review: bool) -> None:
@@ -151,6 +227,13 @@ class DashboardWindow(QWidget):
         self.caption_dot.setStyleSheet(f"color:{color};")
         self.capture_label.setText(f"{method}: {message}" if message else method)
         self.meeting_label.setText(window_title or "not found")
+        self.status_dot.setStyleSheet(f"color:{color};")
+        short = {"receiving": "Receiving captions", "monitoring": "Connected, waiting for speech",
+                 "searching": "No captions yet", "paused": "Paused", "error": "Caption error",
+                 "stopped": "Stopped"}
+        self.status_label.setText(short.get("receiving" if receiving and state != "paused" else
+                                            "monitoring" if state == "receiving" else state, state))
+        self.status_label.setToolTip(message)
 
     def set_ocr_info(self, text: str) -> None:
         self.ocr_label.setText(text)
@@ -166,10 +249,18 @@ class DashboardWindow(QWidget):
         self.conversation_label.setText(text)
 
     def set_caption(self, text: str) -> None:
-        self.caption_label.setText(text[-220:] if text else "–")
+        self._caption = text or ""
+        self._show_texts()
 
     def set_question(self, text: str) -> None:
-        self.question_label.setText(text or "–")
+        self._sent = text or ""
+        self._show_texts()
+
+    def _show_texts(self) -> None:
+        """The end of each text (the newest words), short enough to be fully visible in both views."""
+        for label, text in ((self.caption_label, self._caption), (self.question_label, self._sent)):
+            text = text.replace("\n", " ")
+            label.setText((text if len(text) <= 110 else "…" + text[-110:].lstrip()) or "–")
 
     def set_send_status(self, text: str) -> None:
         self.send_label.setText(text)

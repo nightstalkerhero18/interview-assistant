@@ -529,12 +529,15 @@ class AppController(QObject):
             return (s.chatgpt_hwnd, "")  # the bridge reports "no ChatGPT window" itself
         conversation = self.chatgpt.current_conversation(target)
         if s.confirm_conversation:
-            answer = QMessageBox.question(
-                None, "Confirm ChatGPT conversation",
+            box = QMessageBox(
+                QMessageBox.Question, "Confirm ChatGPT conversation",
                 f"Send interview questions to this ChatGPT conversation for this session?\n\n"
                 f"Window: {target.title}\nConversation: {conversation}\n\n"
-                "Questions are only sent while this conversation stays open in that window.")
-            if answer != QMessageBox.Yes:
+                "Questions are only sent while this conversation stays open in that window.",
+                QMessageBox.Yes | QMessageBox.No)
+            box.setWindowFlag(Qt.WindowStaysOnTopHint, True)  # the dashboard is on top too
+            box.exec()
+            if box.clickedButton() is None or box.standardButton(box.clickedButton()) != QMessageBox.Yes:
                 return None
         self._bind(target.hwnd, conversation, target.title)
         return self._bound
@@ -839,6 +842,8 @@ class AppController(QObject):
         d.send_now_clicked.connect(lambda: self.ask())
         d.pause_clicked.connect(self.toggle_pause)
         d.closed.connect(self.quit)
+        d.on_top_toggled.connect(lambda on: self._set_flag("dashboard_on_top", on))
+        d.set_on_top(self.settings.dashboard_on_top)
         d.set_toggles(self.settings.chatgpt_auto_send, self.settings.review_before_send)
         d.set_conversation("not confirmed yet (asked on the first send)")
         self.bridge.buffer_changed.connect(self._on_buffer_changed)

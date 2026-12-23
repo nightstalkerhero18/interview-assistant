@@ -16,6 +16,7 @@ class TranscriptDialog(QDialog):
     def __init__(self, path: Path, text: str, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Interview transcript")
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, True)  # the dashboard is on top too
         self.resize(760, 640)
         self._path = path
         lay = QVBoxLayout(self)

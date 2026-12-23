@@ -213,3 +213,75 @@ def test_chatgpt_mode_has_one_window(tmp_path):
     finally:
         c.dashboard.hide()
         c.engine.shutdown()
+
+
+# ------------------------------------------------------------- dashboard views
+def _dashboard():
+    from app.gui.main_window import DashboardWindow
+    d = DashboardWindow()
+    d.show()
+    return d
+
+
+def test_compact_view_shows_only_the_interview_part(qapp):
+    d = _dashboard()
+    full = d.size()
+    d.view_btn.click()
+    assert d.compact and d.view_btn.text() == "Full view"
+    for w in (d.capture_label, d.chatgpt_combo, d.auto_submit, d.metrics_label, d.answer_btn):
+        assert not w.isVisible()
+    for w in (d.status_label, d.caption_label, d.question_label, d.send_label, d.error_label, d.pause_btn, d.on_top):
+        assert w.isVisible()
+    assert d.height() < full.height() - 200
+    d.set_capture("receiving", "Windows Live Captions", "Reading", True, "")
+    assert d.status_label.text() == "Receiving captions"
+    d.set_question("word " * 100)
+    d.view_btn.click()
+    assert not d.compact and d.size() == full and d.chatgpt_combo.isVisible()
+    d.set_question("word " * 100 + "Why?")
+    assert d.question_label.text().endswith("Why?") and len(d.question_label.text()) < 120
+    d.hide()
+
+
+def test_keep_on_top_can_be_switched_without_hiding_the_window(qapp):
+    from PySide6.QtCore import Qt
+    d = _dashboard()
+    seen = []
+    closed = []
+    d.on_top_toggled.connect(seen.append)
+    d.closed.connect(lambda: closed.append(1))
+    d.on_top.click()
+    assert seen == [True] and d.isVisible() and d.windowFlags() & Qt.WindowStaysOnTopHint
+    d.on_top.click()
+    assert seen == [True, False] and d.isVisible() and not d.windowFlags() & Qt.WindowStaysOnTopHint
+    assert closed == []  # switching must not count as closing (that quits the app)
+    d.hide()
+
+
+def test_app_always_opens_in_full_view(tmp_path):
+    from app.controller import AppController
+    app = QApplication.instance() or QApplication([])
+    store = SettingsStore(tmp_path / "settings.json")
+    c = AppController(app, store, simulate=True, fake_ai=False)
+    assert c.dashboard.on_top.isChecked()  # default
+    c.dashboard.show()
+    c.dashboard.view_btn.click()
+    c.dashboard.on_top.click()
+    assert c.dashboard.compact
+    c._save_geometry()
+    c.engine.shutdown()
+    c.dashboard.hide()
+    again = AppController(app, store, simulate=True, fake_ai=False)
+    assert not again.dashboard.compact and again.dashboard.size() == again.dashboard.FULL_SIZE
+    assert not again.dashboard.on_top.isChecked()  # this choice is kept
+    again.engine.shutdown()
+
+
+def test_pop_ups_open_above_the_dashboard(qapp, tmp_path):
+    from PySide6.QtCore import Qt
+    from app.gui.review_dialog import ReviewDialog
+    from app.gui.settings_window import SettingsDialog
+    from app.gui.transcript_dialog import TranscriptDialog
+    for dlg in (ReviewDialog("q", "ChatGPT"), TranscriptDialog(tmp_path / "t.txt", "text"),
+                SettingsDialog(Settings(), window_lister=lambda: [])):
+        assert dlg.windowFlags() & Qt.WindowStaysOnTopHint

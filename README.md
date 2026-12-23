@@ -208,6 +208,10 @@ again closes the running copy.
   **Pause capture**, **End interview**. Closing it (X or Alt+F4) quits the
   app completely: the answer window and the tray icon close too, and the transcript is saved. To keep
   the app running out of the way, minimize it.
+  It stays above other windows; untick **Keep on top** to change that. **Compact view** shows only
+  what you need during the interview: caption status, latest caption, last text sent, send status,
+  errors, and the send, pause and end buttons. The app always opens in the full view, so you can set
+  up the next interview.
 * **Floating answer window (OpenAI API mode only):** always on top, never takes keyboard focus.
   Draggable, resizable, adjustable opacity and font size, Copy and Hide buttons. It is not shown
   when answers go to ChatGPT, because the answer is in the ChatGPT window.

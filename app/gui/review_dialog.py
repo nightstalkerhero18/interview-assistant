@@ -8,11 +8,11 @@ from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QPlainTextEdit,
 class ReviewDialog(QDialog):
     def __init__(self, question: str, destination: str, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Send this question?")
+        self.setWindowTitle("Send this text?")
         self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         self.resize(520, 220)
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel(f"Extracted question → {destination}. Edit it if needed:"))
+        lay.addWidget(QLabel(f"Text to send → {destination}. Edit it if needed:"))
         self.edit = QPlainTextEdit(question)
         lay.addWidget(self.edit, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)

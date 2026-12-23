@@ -259,6 +259,7 @@ class Settings:
     font_size: int = 12
     theme: str = "system"
     window_geometry: list[int] = field(default_factory=list)  # x, y, w, h
+    dashboard_on_top: bool = True       # dashboard stays above other windows (minimize to hide it)
     no_activate: bool = True            # floating window never takes keyboard focus
 
     # Logging
