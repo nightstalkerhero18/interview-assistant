@@ -6,6 +6,7 @@ to this object on the GUI thread (queued connections).
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 
@@ -22,7 +23,7 @@ from app.capture.caption_buffer import CaptionBuffer, CapturedQuestion
 from app.capture.capture_worker import CaptureStatus, CaptureWorker
 from app.capture.chrome_detector import (CHROME_BUSY_TEXT, ChromeNotResponding, chrome_unresponsive,
                                          list_chrome_windows)
-from app.chatgpt.bridge import ChatGPTBridge, SendResult, find_chatgpt_windows
+from app.chatgpt.bridge import ChatGPTBridge, SendResult, find_chatgpt_windows, has_chat_id, is_new_chat
 from app.config.settings import Settings, SettingsStore, app_home
 from app.gui.floating_window import FloatingWindow
 from app.gui.main_window import DashboardWindow
@@ -83,11 +84,14 @@ class _Bridge(QObject):
     ai_error = Signal(int, str)
     check_result = Signal(bool, str)
     chatgpt_result = Signal(object)  # SendResult
+    chat_got_id = Signal(int, str, str)  # ChatGPT window, its conversation, its title
     chatgpt_windows = Signal(object, bool)  # windows found, Chrome not responding
 
 
 class AppController(QObject):
     ASK_DEBOUNCE_S = 0.35
+    NEW_CHAT_FOLLOW_S = 60.0   # after a paste into a new chat: how long its new address is accepted
+    NEW_CHAT_POLL_S = 0.5
 
     def __init__(self, app: QApplication, store: SettingsStore, simulate: bool = False, fake_ai: bool = False):
         super().__init__()
@@ -106,6 +110,8 @@ class AppController(QObject):
         self.bridge = _Bridge()
         self._last_question: CapturedQuestion | None = None
         self._last_ask = 0.0
+        self._pressed_at: float | None = None   # when Ctrl+Enter was pressed, for the timing log
+        self._caption_wait_ms = 0.0
         self._generating_id = 0
         self._capture_status: CaptureStatus | None = None
         self._settings_dialog = None
@@ -120,6 +126,8 @@ class AppController(QObject):
         self._pending_question: CapturedQuestion | None = None  # its bookmark moves once the paste succeeds
         self._pending_sent_text = ""            # question text to record as sent once the paste succeeds
         self._bound: tuple[int, str] | None = None  # (ChatGPT hwnd, conversation) confirmed this session
+        self._new_chat_until = 0.0              # see _follow_new_chat
+        self._following = False
         self.dupes = DuplicateDetector(self.settings.min_send_interval_s, self.settings.duplicate_similarity)
         self.transcript = InterviewTranscript()
         self._transcript_saved_version = -1
@@ -250,6 +258,7 @@ class AppController(QObject):
         b.ai_error.connect(self._on_ai_error)
         b.check_result.connect(self._on_check_result)
         b.chatgpt_result.connect(self._on_chatgpt_result)
+        b.chat_got_id.connect(self._on_chat_got_id)
         b.chatgpt_windows.connect(self._on_chatgpt_windows)
 
     def _hotkey_bindings(self) -> dict:
@@ -362,6 +371,8 @@ class AppController(QObject):
         QTimer.singleShot(3000, check)
 
     def _ask_now(self, pressed_at: float, target: str) -> None:
+        self._pressed_at = pressed_at
+        self._caption_wait_ms = (time.perf_counter() - pressed_at) * 1000
         try:
             if not self._destination_known(target):
                 return
@@ -403,6 +414,7 @@ class AppController(QObject):
         finally:
             if not self._chatgpt_busy:
                 self._busy = False
+                self._pressed_at = None
 
     @staticmethod
     def _shown(text: str, limit: int = 300) -> str:
@@ -415,6 +427,12 @@ class AppController(QObject):
 
     def _destination_known(self, target: str) -> bool:
         """Ask for the conversation first if that decides which captions are new to it."""
+        try:
+            if target != "api":
+                self._check_new_chat()
+        except ChromeNotResponding as exc:
+            self._status(f"Not sent: {exc}", error=True)
+            return False
         if (target == "api" or self._bound is not None or self.settings.send_mode != "new_captions"
                 or not self.buffer.has_marks):
             return True
@@ -520,6 +538,7 @@ class AppController(QObject):
         Raises ChromeNotResponding if Chrome does not say which conversation is open.
         """
         s = self.settings
+        self._check_new_chat()
         if self._bound is not None:
             return self._bound
         target = self.chatgpt.resolve_target(s.chatgpt_hwnd)
@@ -546,6 +565,64 @@ class AppController(QObject):
         self._bound = (hwnd, conversation)
         self.dashboard.set_conversation(f"{conversation}  —  {title}" if title else conversation)
         log.info("ChatGPT conversation bound for this session")
+
+    # A new chat is just "chatgpt.com" until its first message; then ChatGPT gives it the address
+    # chatgpt.com/c/<id>. It is still the same chat, so the session has to move along with it.
+    def _check_new_chat(self) -> None:
+        """If the confirmed new chat has an id by now, use it. Raises ChromeNotResponding."""
+        if self._bound is None or not is_new_chat(self._bound[1]):
+            return
+        target = self.chatgpt.resolve_target(self._bound[0])
+        if target is None or target.hwnd != self._bound[0]:
+            return  # the bridge reports it
+        shown = self.chatgpt.current_conversation(target)
+        if not has_chat_id(shown):
+            return
+        if time.monotonic() < self._new_chat_until:
+            self._on_chat_got_id(target.hwnd, shown, target.title)
+        else:  # not right after our own paste: it could be another chat, so ask again
+            self._bound = None
+
+    def _follow_new_chat(self) -> None:
+        """After a paste into a new chat: watch for its address on a worker thread."""
+        self._new_chat_until = time.monotonic() + self.NEW_CHAT_FOLLOW_S
+        if self._following:
+            return
+        self._following = True
+        bound = self._bound
+
+        def run():
+            try:
+                while self._bound == bound and not self._quitting and time.monotonic() < self._new_chat_until:
+                    time.sleep(self.NEW_CHAT_POLL_S)
+                    target = self.chatgpt.resolve_target(bound[0])
+                    if target is None or target.hwnd != bound[0]:
+                        continue
+                    try:
+                        shown = self.chatgpt.current_conversation(target)
+                    except ChromeNotResponding:
+                        continue
+                    if has_chat_id(shown):
+                        self.bridge.chat_got_id.emit(target.hwnd, shown, target.title)
+                        return
+            except RuntimeError:
+                pass  # the app closed meanwhile
+            except Exception:
+                log.exception("Could not follow the new ChatGPT chat")
+            finally:
+                self._following = False
+
+        threading.Thread(target=run, name="FollowNewChat", daemon=True).start()
+
+    @Slot(int, str, str)
+    def _on_chat_got_id(self, hwnd: int, conversation: str, title: str) -> None:
+        if self._bound is None or self._bound[0] != hwnd or not is_new_chat(self._bound[1]):
+            return  # another conversation was chosen meanwhile
+        old = self._bound[1]
+        self.buffer.move_mark(old, conversation)
+        if self._last_destination == old:
+            self._last_destination = conversation
+        self._bind(hwnd, conversation, title)
 
     def bind_current_conversation(self) -> None:
         target = self.chatgpt.resolve_target(self.settings.chatgpt_hwnd)
@@ -608,14 +685,23 @@ class AppController(QObject):
             self.perf.record(PerfTracker.FOCUS, res.focus_ms)
         if res.paste_ms is not None:
             self.perf.record(PerfTracker.PASTE, res.paste_ms)
+        if not ok:  # the chat address in the message is not logged
+            log.info("ChatGPT send failed: %s", re.sub(r"\([^)]*\)", "(...)", message))
         log.info("ChatGPT send: %s (focus %s ms, paste %s ms)", "ok" if ok else "failed",
                  f"{res.focus_ms:.0f}" if res.focus_ms is not None else "-",
                  f"{res.paste_ms:.0f}" if res.paste_ms is not None else "-")
+        if self._pressed_at is not None:
+            log.info("Time since Ctrl+Enter: %.0f ms (caption wait %.0f, find chat %.0f, key release %.0f, whole paste %.0f)",
+                     (time.perf_counter() - self._pressed_at) * 1000, self._caption_wait_ms, res.find_ms or 0,
+                     res.keys_ms or 0, res.total_ms or 0)
+            self._pressed_at = None
         if ok and self._pending_sent_text:
             self.dupes.record_sent(self._pending_sent_text)
         q = self._pending_question
         if ok and q is not None and q.since_last is not None:
             self.buffer.mark_sent(self._destination("chatgpt"), q.mark)
+        if ok and self._bound is not None and is_new_chat(self._bound[1]):
+            self._follow_new_chat()
         self._pending_sent_text, self._pending_question = "", None
         self._status(message, error=not ok)
         self._update_metrics()

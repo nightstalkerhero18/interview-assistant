@@ -53,7 +53,8 @@ never pastes into ChatGPT.
 
 * After the interviewer's question, press **Ctrl+Enter**.
 * On the **first send** of a session the app asks you to confirm the ChatGPT conversation (window
-  title and URL). After that, it only sends while that same conversation is open.
+  title and URL). After that, it only sends while that same conversation is open. An empty new chat
+  works too: when ChatGPT gives it its own address after the first message, the app follows it.
 * The question is pasted into ChatGPT. Press **Enter** there, or turn on **Auto-submit** in the
   dashboard.
 * Read the answer in ChatGPT. *Keep the ChatGPT window on top* (Settings → ChatGPT) helps.
@@ -111,8 +112,10 @@ them. Send *Send interview setup to ChatGPT* again in a new chat so ChatGPT gets
 5. **Pastes into ChatGPT**, only after checking that:
    * the selected window still shows the **confirmed conversation** (URL check);
    * ChatGPT is really the **foreground window** (checked before every keystroke);
-   * the message box is **empty**. Text you typed there is never overwritten; the app stops and
-     tells you instead.
+
+   If the message box already has text, that text is kept: the captions are added after it and both
+   are sent together. Only the app's own earlier paste is replaced, if it was reported as failed,
+   because its captions are in the new message again.
 
    After pasting, it checks that the text arrived in the message box, then presses Enter (with
    auto-submit) and returns focus to Meet. Your previous clipboard text/image is restored.
@@ -347,14 +350,14 @@ scripts/                    uia_mock_test.py, chatgpt_mock_test.py (developer ch
 * Your real ChatGPT window found by URL while the chat had a custom title.
 * A local ChatGPT stand-in page (`scripts\chatgpt_mock_test.py`) in real Chrome: a paste with
   auto-submit arrived exactly once (focus ~80 ms, paste + check ~170 ms), and a send into a
-  message box that already had text was refused.
+  message box that already had text sent both, with the text first.
 
 **Not verified:**
 
 * Focusing the message box on **real chatgpt.com**, and reading it to check that it is empty. The
-  app looks for the box by its element id `prompt-textarea`, which chatgpt.com used at the time of
-  writing. If that id changes, the app can still paste into wherever ChatGPT puts focus, but the
-  empty-box and paste checks are skipped.
+  app looks for the box by its element id `prompt-textarea`, or by its class `ProseMirror` (the page
+  dropped the id in December 2026). If both change, the app can still paste into wherever ChatGPT
+  puts focus, but the empty-box and paste checks are skipped and the log says "message box was not found".
 * The ChatGPT **desktop app** (only its window detection).
 * The `chrome://accessibility` toggle (only the command-line flag was used in testing).
 * Multi-monitor and DPI-change behaviour on real hardware (the region math is unit-tested).
@@ -369,7 +372,7 @@ scripts/                    uia_mock_test.py, chatgpt_mock_test.py (developer ch
 | "Caption area not found" | Turn on captions in Meet. For a non-English Meet UI, add the translated label to `caption_region_names` in `settings.json`. |
 | Last sentence missing | Wait a moment and press again; the status line warns when words arrive after a send. The waits are `caption_min_wait_ms` / `caption_settle_ms` in `settings.json`. |
 | "Same question as the last send — skipped" | Press Ctrl+Enter again within 8 s to send it anyway, or use Ctrl+Shift+R. |
-| "Message box already contains text" | Send or clear what is in ChatGPT's box, then press again. |
+| "Pasted, but ChatGPT has not sent it yet" | ChatGPT is probably still writing. Press Enter in ChatGPT when it is done; if you press Ctrl+Enter instead, the new captions are added and all of it is sent. |
 | "different conversation" | Switch the ChatGPT window back to your interview chat, or click *Use the conversation open now* in the dashboard. |
 | Hotkey "already used by another application" | Close the other program, or change the hotkey in Settings → Hotkeys & files. |
 

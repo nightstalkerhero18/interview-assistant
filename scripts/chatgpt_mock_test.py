@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -50,13 +51,15 @@ def main() -> int:
         page_file = profile / "chatgpt_long.html"
         page_file.write_text(html, encoding="utf-8")
     page = page_file.as_uri()
+    already_open = {w.hwnd for w in find_chatgpt_windows()}  # never test in the real ChatGPT
     proc = subprocess.Popen([str(CHROME), "--force-renderer-accessibility", f"--user-data-dir={profile}",
                              "--no-first-run", "--no-default-browser-check", "--new-window", page])
     try:
         target = None
         for _ in range(40):
             time.sleep(0.25)
-            target = next((w for w in find_chatgpt_windows() if w.kind == "chrome" and w.title.startswith("ChatGPT")), None)
+            target = next((w for w in find_chatgpt_windows() if w.kind == "chrome" and w.title.startswith("ChatGPT")
+                           and w.hwnd not in already_open), None)
             if target:
                 break
         if not target:
@@ -69,21 +72,37 @@ def main() -> int:
         # restore focus to the user's window between steps is handled by the bridge
         bridge = ChatGPTBridge(finder=lambda: [target])
         before = bridge.win.foreground()
+
+        def send(**kwargs):
+            """Like the app: on a thread, while this one stays free to hand out the clipboard text."""
+            out = []
+            t = threading.Thread(target=lambda: out.append(bridge.send(0, meeting_hwnd=0, message=TEXT, **kwargs)))
+            t.start()
+            while t.is_alive():
+                app.processEvents()
+                time.sleep(0.002)
+            return out[0]
+
         # 1) auto-submit: must arrive in the page's "sent" log
-        res1 = bridge.send(0, meeting_hwnd=0, auto_send=True, restore_focus=True, message=TEXT)
+        res1 = send(auto_send=True, restore_focus=True)
         print(f"1 auto-submit: ok={res1.ok} '{res1.message}' focus={res1.focus_ms} ms "
               f"paste={res1.paste_ms} ms total={res1.total_ms} ms")
         time.sleep(0.6)
         print("  focus returned to previous window:", bridge.win.foreground() == before)
         # 2) paste only: text stays in the message box
-        res2 = bridge.send(0, meeting_hwnd=0, auto_send=False, restore_focus=False, message=TEXT)
+        res2 = send(auto_send=False, restore_focus=False)
         print(f"2 paste only : ok={res2.ok} '{res2.message}'")
-        # 3) box not empty: must refuse without typing
-        res3 = bridge.send(0, meeting_hwnd=0, auto_send=True, restore_focus=True, message=TEXT)
+        # 3) box holds a draft: must be sent together with the message
+        bridge.win.activate(target.hwnd)
+        time.sleep(0.2)
+        bridge.win.press(0x23)  # End
+        bridge.win.press(0x58)  # types "x", so the text is no longer exactly our own paste
+        time.sleep(0.2)
+        res3 = send(auto_send=True, restore_focus=True)
         print(f"3 box has text: ok={res3.ok} '{res3.message}'")
         sent = read_sent_log(target.hwnd)
         print("Mock page received:", sent or "(nothing)")
-        good = res1.ok and res2.ok and not res3.ok and "already contains text" in res3.message and sent.count("SENT:") == 1 and TEXT in sent
+        good = res1.ok and res2.ok and res3.ok and sent.count("SENT:") == 2 and sent.count(TEXT) == 3
         print("RESULT:", "PASS" if good else "FAIL")
         return 0 if good else 1
     finally:

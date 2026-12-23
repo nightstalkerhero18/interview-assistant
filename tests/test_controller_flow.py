@@ -437,3 +437,85 @@ def test_another_conversation_gets_the_whole_interview(controller):
     c._choose_chatgpt_window(42)
     _press(c)
     assert _message(c) == ("New captions since my last message:", "Sarah: What did you build?")
+
+
+# ------------------------------------------------- new chat that gets its address later
+NEW_ID = "chatgpt.com/c/6b0f1c2a-1111-83ea-a8fd-0123456789ab"
+OLD_ID = "chatgpt.com/c/11111111-1111-83ea-a8fd-0123456789ab"
+OTHER_ID = "chatgpt.com/c/22222222-2222-83ea-a8fd-0123456789ab"
+
+
+class NewChat(FakeBridge):
+    """As on the real page: chatgpt.com, after the first message a temporary /c/local-... address
+    for ``temporary_reads`` reads, then the final /c/<uuid>."""
+
+    def __init__(self, new_id_after_send=NEW_ID, temporary_reads=0):
+        super().__init__()
+        self.temporary_reads = temporary_reads
+        self.shows, self.new_id = "chatgpt.com", new_id_after_send
+
+    def current_conversation(self, window):
+        if self.shows == self.new_id and self.temporary_reads > 0:
+            self.temporary_reads -= 1
+            return "chatgpt.com/c/local-chat-33333333-3333-83ea-a8fd-0123456789ab"
+        return self.shows
+
+    def send(self, hwnd, meeting_hwnd, auto_send, restore_focus, expected_conversation="", message=""):
+        if expected_conversation != self.shows:
+            return SendResult(False, f"The ChatGPT window now shows a different conversation ({self.shows})")
+        res = super().send(hwnd, meeting_hwnd, auto_send, restore_focus, expected_conversation, message)
+        if self.shows == "chatgpt.com" and self.new_id:
+            self.shows = self.new_id
+        return res
+
+
+@pytest.mark.parametrize("poll_s, temporary_reads", [(0.05, 0), (0.05, 3), (30, 0)])  # 30: found by the next Ctrl+Enter
+def test_new_chat_is_followed_when_it_gets_its_address(controller, poll_s, temporary_reads):
+    c = controller
+    c.chatgpt, c.NEW_CHAT_POLL_S = NewChat(temporary_reads=temporary_reads), poll_s
+    c.buffer.update([CaptionBlock("How many years have you worked there?", "Sarah")])
+    _press(c)
+    c.dupes.min_interval_s = 0
+    c.buffer.update([CaptionBlock("How many years have you worked there? And why did you leave them?", "Sarah")])
+    _press(c)
+    assert [conv for _, conv in c.chatgpt.sent] == ["chatgpt.com", NEW_ID]
+    assert "How many years" not in c.chatgpt.sent[1][0]  # the bookmark moved along: only the new words
+    assert "why did you leave" in c.chatgpt.sent[1][0]
+    assert c._bound == (42, NEW_ID) and not c._busy
+
+
+def test_setup_message_in_a_new_chat_is_followed_too(controller):
+    c = controller
+    c.chatgpt, c.NEW_CHAT_POLL_S = NewChat(), 0.05
+    c.prime_chatgpt()
+    _spin()
+    assert c._bound == (42, NEW_ID)
+
+
+def test_another_chat_opened_later_is_not_taken_over(controller):
+    """Long after our paste (or without one), a chat with an id may be a different one: ask."""
+    c = controller
+    c.chatgpt, c.NEW_CHAT_POLL_S, c.NEW_CHAT_FOLLOW_S = NewChat(new_id_after_send=""), 0.05, 0.1
+    c.buffer.update([CaptionBlock("How many years have you worked there?", "Sarah")])
+    _press(c)
+    c.chatgpt.shows = OLD_ID
+    asked = []
+    c._confirm_conversation = lambda: asked.append(c._bound)  # the question box; None = "No"
+    c.dupes.min_interval_s = 0
+    c.buffer.update([CaptionBlock("How many years have you worked there? And why did you leave them?", "Sarah")])
+    _press(c)
+    assert asked == [None] and len(c.chatgpt.sent) == 1 and not c._busy
+
+
+def test_confirmed_chat_with_an_address_is_never_followed(controller):
+    c = controller
+    c.chatgpt = NewChat()
+    c.chatgpt.shows = OLD_ID
+    c.buffer.update([CaptionBlock("How many years have you worked there?", "Sarah")])
+    _press(c)
+    c.chatgpt.shows = OTHER_ID
+    c.dupes.min_interval_s = 0
+    c.buffer.update([CaptionBlock("How many years have you worked there? And why did you leave them?", "Sarah")])
+    _press(c)
+    assert len(c.chatgpt.sent) == 1 and c._bound[1] == OLD_ID
+    assert "different conversation" in c.dashboard.error_label.text()

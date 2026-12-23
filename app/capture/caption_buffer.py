@@ -565,6 +565,12 @@ class CaptionBuffer:
         with self._lock:
             self._marks[destination] = mark
 
+    def move_mark(self, old: str, new: str) -> None:
+        """The conversation ``old`` is now called ``new``: its bookmark goes with it."""
+        with self._lock:
+            if old in self._marks:
+                self._marks[new] = self._marks.pop(old)
+
     def build_new_question(self, destination: str, max_chars: int = MAX_NEW_CHARS) -> CapturedQuestion | None:
         """Everything said since the last send to ``destination`` (everything so far, the first time).
 

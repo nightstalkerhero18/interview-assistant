@@ -1,7 +1,9 @@
+from types import SimpleNamespace
+
 from app.ai.prompt_builder import build_chatgpt_primer, build_chatgpt_question
 from app.ai.context_manager import InterviewContext
 from app.capture.caption_buffer import CapturedQuestion
-from app.chatgpt.bridge import VK_CONTROL, VK_RETURN, VK_V, ChatGPTBridge, ChatGPTWindow, is_chatgpt_window
+from app.chatgpt.bridge import VK_A, VK_BACK, VK_CONTROL, VK_END, VK_RETURN, VK_SHIFT, VK_V, ChatGPTBridge, ChatGPTWindow, UiaComposer, has_chat_id, is_chatgpt_window, is_new_chat
 
 MEETING, CHATGPT, OTHER = 100, 200, 300
 
@@ -43,8 +45,9 @@ class FakeWin:
 class FakeComposer:
     """Message box: starts with ``existing`` text; a paste puts ``after_paste`` there."""
 
-    def __init__(self, win=None, existing="", after_paste=None):
+    def __init__(self, win=None, existing="", after_paste=None, takes_enter=True):
         self.win, self.existing, self.after_paste = win, existing, after_paste
+        self.takes_enter = takes_enter
 
     def focus(self, hwnd):
         return True
@@ -52,7 +55,8 @@ class FakeComposer:
     def text(self, hwnd):
         pasted = self.win is not None and any(c[0] == "press" and c[1:] == (VK_CONTROL, VK_V) for c in self.win.calls)
         if pasted:
-            return self.after_paste
+            entered = ("press", VK_RETURN) in self.win.calls
+            return "" if entered and self.after_paste and self.takes_enter else self.after_paste
         return self.existing
 
 
@@ -175,6 +179,16 @@ def test_wrong_conversation_sends_nothing():
     assert win.calls == []
 
 
+def test_new_chat_and_chat_with_id_are_told_apart():
+    for new in ("chatgpt.com", "https://chatgpt.com/", "chatgpt.com/?temporary-chat=true", "chatgpt.com/g/g-abc",
+                "chatgpt.com/c/WEB:6b0f1c2a-1111-83ea-a8fd-0123456789ab", "chatgpt.com/c/local-chat-6b0f1c2a-1111-83ea-a8fd-0123456789ab"):
+        assert is_new_chat(new) and not has_chat_id(new), new
+    for chat in ("chatgpt.com/c/6b0f1c2a-1111-83ea-a8fd-0123456789ab", "https://www.chatgpt.com/g/g-p-1/c/6B0F1C2A-1111-83EA-A8FD-0123456789AB?x=1"):
+        assert has_chat_id(chat) and not is_new_chat(chat), chat
+    for other in ("app:ChatGPT", "google.com", ""):
+        assert not is_new_chat(other) and not has_chat_id(other), other
+
+
 def test_same_conversation_url_forms_match():
     win = FakeWin()
     res = bridge(win, conversation="chatgpt.com/c/ABC").send(0, MEETING, False, False,
@@ -182,11 +196,97 @@ def test_same_conversation_url_forms_match():
     assert res.ok
 
 
-def test_existing_text_in_message_box_is_not_overwritten():
-    win = FakeWin()
-    res = bridge(win, composer=FakeComposer(win, existing="my draft")).send(0, MEETING, True, True)
-    assert not res.ok and "already contains text" in res.message
-    assert presses(win) == []
+class Box(FakeWin):
+    """Window and message box in one: the keys really change the text. Enter sends if ``takes_enter``."""
+
+    def __init__(self, text="", takes_enter=True, takes_paste=True):
+        super().__init__()
+        self.box, self.clipboard, self.sent = text, "", []
+        self.takes_enter, self.takes_paste, self.selected = takes_enter, takes_paste, False
+
+    def press(self, *vks):
+        super().press(*vks)
+        if vks == (VK_CONTROL, VK_A):
+            self.selected = True
+            return
+        if vks == (VK_BACK,):
+            self.box = "" if self.selected else self.box[:-1]
+        elif vks == (VK_SHIFT, VK_RETURN):
+            self.box += "\n"
+        elif vks == (VK_CONTROL, VK_V) and self.takes_paste:
+            self.box = self.clipboard if self.selected else self.box + self.clipboard
+        elif vks == (VK_RETURN,) and self.takes_enter:
+            self.sent.append(self.box)
+            self.box = ""
+        self.selected = False
+
+    def focus(self, hwnd):
+        return True
+
+    def text(self, hwnd):
+        return self.box.strip()
+
+
+def send(b, win, message, auto_send=True):
+    win.clipboard = message
+    win.fg = MEETING
+    return b.send(0, MEETING, auto_send, True, message=message)
+
+
+CAPTIONS = "New captions since my last message: "
+
+
+def test_text_typed_in_the_message_box_is_sent_with_the_captions():
+    win = Box("answer in Spanish")
+    res = send(bridge(win, composer=win), win, CAPTIONS + "one")
+    assert res.ok and "with the text that was in its message box" in res.message
+    assert win.sent == ["answer in Spanish\n\n" + CAPTIONS + "one"]
+    assert (VK_CONTROL, VK_END) in presses(win) and (VK_CONTROL, VK_A) not in presses(win)
+    assert win.fg == MEETING
+
+
+def test_paste_waiting_for_enter_is_kept():
+    """It counts as pasted, so its captions are not in the next message: replacing it would lose them."""
+    win = Box(takes_enter=False)
+    b = bridge(win, composer=win)
+    b.ENTER_TIMEOUT_S = 0.05
+    assert send(b, win, CAPTIONS + "one").ok and win.sent == []
+    win.takes_enter = True
+    assert send(b, win, CAPTIONS + "two").ok
+    assert win.sent == [CAPTIONS + "one\n\n" + CAPTIONS + "two"]
+
+
+def test_failed_paste_still_in_the_box_is_replaced():
+    win = Box(takes_paste=False)
+    b = bridge(win, composer=win)
+    assert not send(b, win, CAPTIONS + "one").ok
+    win.box, win.takes_paste = CAPTIONS + "one", True  # it arrived late
+    assert send(b, win, CAPTIONS + "one two").ok
+    assert win.sent == [CAPTIONS + "one two"]
+
+
+def test_failed_paste_with_typed_text_is_never_deleted():
+    win = Box(takes_paste=False)
+    b = bridge(win, composer=win)
+    assert not send(b, win, CAPTIONS + "one").ok
+    win.box, win.takes_paste = "mine " + CAPTIONS + "one", True
+    assert send(b, win, CAPTIONS + "one two").ok
+    assert win.sent[0].startswith("mine ") and win.sent[0].endswith("one two")
+
+
+def test_second_paste_that_does_not_arrive_is_noticed():
+    """The earlier paste starts with the same words, so finding them is not enough."""
+    win = Box(CAPTIONS + "one", takes_paste=False)
+    res = send(bridge(win, composer=win), win, CAPTIONS + "two")
+    assert not res.ok and win.sent == []
+
+
+def test_same_message_again_is_not_doubled():
+    win = Box()
+    b = bridge(win, composer=win)
+    send(b, win, CAPTIONS + "one", auto_send=False)
+    assert send(b, win, CAPTIONS + "one").ok
+    assert win.sent == [CAPTIONS + "one"]
 
 
 def test_paste_that_did_not_land_is_reported_and_not_submitted():
@@ -202,3 +302,31 @@ def test_timings_reported():
     res = bridge(win, composer=FakeComposer(win, after_paste="Q: How many years?")).send(
         0, MEETING, True, True, message="Q: How many years?")
     assert res.ok and res.focus_ms is not None and res.paste_ms is not None and res.total_ms is not None
+
+
+def test_enter_not_taken_by_chatgpt_is_reported():
+    """ChatGPT may ignore Enter while it is still writing: say so and stay in ChatGPT."""
+    win = FakeWin()
+    b = bridge(win, composer=FakeComposer(win, after_paste="Q: How many years?", takes_enter=False))
+    b.ENTER_TIMEOUT_S = 0.05
+    res = b.send(0, MEETING, True, True, message="Q: How many years?")
+    assert res.ok and "press Enter in ChatGPT" in res.message
+    assert presses(win) == [(VK_CONTROL, VK_V), (VK_RETURN,)]  # Enter is not pressed twice
+    assert win.fg == CHATGPT
+
+
+class FakeElement:
+    def __init__(self, name, size, automation_id="", focusable=True):
+        self.name, self.CurrentAutomationId, self.CurrentIsKeyboardFocusable = name, automation_id, focusable
+        self.CurrentBoundingRectangle = SimpleNamespace(left=0, top=0, right=size[0], bottom=size[1])
+
+
+def test_message_box_found_on_old_and_new_chatgpt_pages():
+    box = FakeElement("box", (500, 36))
+    canvas = FakeElement("canvas", (700, 900))
+    hidden = FakeElement("hidden", (0, 0))
+    old = FakeElement("old", (900, 900), automation_id="prompt-textarea")
+    pick = UiaComposer._pick
+    assert pick([canvas, hidden, box]) is box
+    assert pick([box, old]) is old  # the id is certain
+    assert pick([]) is None and pick([hidden]) is None
