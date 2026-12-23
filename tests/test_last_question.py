@@ -48,8 +48,9 @@ def test_build_question_last_sentence_only(clock):
         "Recent captions:",
         "Since when have you been working as an AI engineer?",
         "",
-        "If there is a question for me, answer the newest one, following my interview instructions above. "
-        'If not, reply only "Noted" and remember this as background.',
+        "If the interviewer is waiting for an answer from me, write it, following my interview instructions "
+        "above. If they asked several questions together, answer all of them in order. If there is no "
+        'question, reply only "Noted" and remember this as background.',
     ]
 
 
@@ -77,15 +78,14 @@ def test_settings_migrate_to_spec_defaults():
     old = Settings.from_dict({"answer_target": "api", "ctrl_enter_sends": "raw_transcript",
                               "ocr_language": "en-US", "save_transcript": True})  # saved by an older version
     assert (old.answer_target, old.send_mode, old.ocr_language, old.save_transcript) == \
-        ("chatgpt", "screen_lines", "en-US", False)
+        ("chatgpt", "new_captions", "en-US", False)
     # after migration the user's own choices are kept
-    kept = Settings.from_dict({"settings_version": 6, "answer_target": "api", "send_mode": "paragraphs"})
+    kept = Settings.from_dict({"settings_version": 10, "answer_target": "api", "send_mode": "paragraphs"})
     assert (kept.answer_target, kept.send_mode) == ("api", "paragraphs")
-    # a version-4 user on "all page captions" moves to the faster last-sentences mode
-    v4 = Settings.from_dict({"settings_version": 4, "send_mode": "page_captions"})
-    assert (v4.send_mode, v4.screen_line_count) == ("screen_lines", 3)
-    v5 = Settings.from_dict({"settings_version": 5, "send_mode": "last_sentences"})
-    assert v5.send_mode == "screen_lines"
+    # version 10: everyone moves to "everything new since the last send" once
+    for version, mode in ((4, "page_captions"), (5, "last_sentences"), (9, "screen_lines")):
+        assert Settings.from_dict({"settings_version": version, "send_mode": mode}).send_mode == "new_captions"
+    assert Settings.from_dict({"settings_version": 10, "send_mode": "screen_lines"}).send_mode == "screen_lines"
     # an edited answer style is always kept
     assert Settings.from_dict({"settings_version": 6, "answer_style": "mine"}).answer_style == "mine"
 

@@ -291,3 +291,73 @@ def test_last_sentences_question_limits_one_long_sentence():
 def test_drop_seen_captions(old, new, expected):
     from app.capture.caption_buffer import drop_seen_captions
     assert drop_seen_captions(old, new) == expected
+
+
+# ------------------------------------------------------------ long talks and the bookmark
+@pytest.mark.parametrize("window", [30, 60, 5000])
+def test_long_talk_is_kept_although_captions_scroll(clock, window):
+    said = [f"word{i % 37} topic{i}" if i % 3 else "you know" for i in range(200)]
+    said = " ".join(said).split()
+    buf = CaptionBuffer(clock=clock)
+    for i in range(2, len(said) + 1, 2):
+        buf.update([B(" ".join(said[max(0, i - window):i]))])
+        clock.advance(0.5)
+    assert " ".join(p.text for p in buf.all_paragraphs()).split() == said
+
+
+def test_words_after_a_pause_are_added_to_a_long_block(clock):
+    talk = " ".join(f"word{i}" for i in range(40))
+    buf = CaptionBuffer(clock=clock)
+    buf.update([B(talk)])
+    clock.advance(5)
+    buf.tick()
+    buf.update([B(talk + " why is that")])
+    assert buf.paragraphs()[-1].text.endswith("word39 why is that")
+
+
+@pytest.mark.parametrize("sent, now, new", [
+    ("we use React the team likes React", "we use React the team likes React why React", "why React"),
+    ("tell me about your last projet", "tell me about your last project", ""),           # correction only
+    ("what do you like about react", "what do you like about React Native and why", "Native and why"),
+    ("we have the servis", "we have a service and the question is how it scales",
+     "a service and the question is how it scales"),                                      # unsure: send it
+    ("okay", "okay", ""),
+])
+def test_bookmark_position(sent, now, new):
+    from app.capture.caption_buffer import _sent_word_count
+    assert " ".join(now.split()[_sent_word_count(sent.split(), now.split()):]) == new
+
+
+def test_new_captions_include_what_left_the_rolling_buffer_and_are_limited(clock):
+    buf = CaptionBuffer(max_paragraphs=5, clock=clock)
+    for i in range(12):
+        buf.update([B(f"unique sentence number {i} about topic {i * 7}", "Jane" if i % 2 == 0 else "You")])
+        clock.advance(3)
+    q = buf.build_new_question("chat")
+    assert "number 0 about" in q.text and "number 11 about" in q.text and q.since_last is False
+    short = buf.build_new_question("chat", max_chars=120)
+    assert len(short.text) <= 120 and short.text.startswith("(earlier captions left out)")
+    assert short.text.endswith("number 11 about topic 77")
+    buf.mark_sent("chat", q.mark)
+    assert buf.build_new_question("chat") is None
+    assert buf.build_new_question("other chat") is not None
+    buf.clear()
+    assert not buf.has_marks
+
+
+def test_talk_is_kept_when_its_first_words_are_rewritten(clock):
+    """Seen in simulation: the talk matched an old fragment and everything after it was ignored."""
+    buf = CaptionBuffer(clock=clock)
+    talk = "we need reports each day because clients ask for them and latency matters a lot"
+    for text in ["we", "we neat reports", "we need xreports xeach xday", "we need reports each day because", talk]:
+        buf.update([B(text)])
+        clock.advance(0.8)
+    assert buf.paragraphs()[-1].text == talk
+
+
+def test_new_sentence_starting_like_an_old_short_one_is_kept(clock):
+    buf = CaptionBuffer(clock=clock)
+    shown = [B("Yes.", "Jane"), B("Did you use Kafka?", "You"), B("Okay.", "Jane"), B("And why?", "You")]
+    buf.update(shown)
+    buf.update(shown + [B("Yes, I did use Kafka there.", "Jane")])
+    assert buf.paragraphs()[-1].text == "Yes, I did use Kafka there."

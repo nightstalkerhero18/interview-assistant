@@ -413,6 +413,10 @@ class ChatGPTBridge:
                 if pasted is None or want in _key(pasted):
                     break  # arrived (or the box cannot be read: nothing more to check)
                 if time.monotonic() > deadline:
+                    if len(message) > 4500:
+                        return SendResult(False, "ChatGPT may have turned the long text into an attachment. Check "
+                                                 "its message box: send it there, or clear it and try again.",
+                                          focus_ms=focus_ms)
                     return SendResult(False, "The paste did not reach the ChatGPT message box (focus problem). "
                                              "Nothing was sent.", focus_ms=focus_ms)
         else:

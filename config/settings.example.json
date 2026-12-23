@@ -6,7 +6,7 @@
   "request_timeout_s": 45.0,
   "base_url": "",
   "answer_mode": "standard",
-  "send_mode": "screen_lines",
+  "send_mode": "new_captions",
   "screen_line_count": 3,
   "last_sentence_count": 3,
   "page_caption_max_chars": 12000,
@@ -82,5 +82,5 @@
   "save_captions": true,
   "save_transcript": false,
   "captions_folder": "",
-  "settings_version": 9
+  "settings_version": 10
 }

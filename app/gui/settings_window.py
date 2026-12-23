@@ -94,19 +94,27 @@ class SettingsDialog(QDialog):
         h.addWidget(refresh)
         f.addRow("Meeting window", row)
         self._refresh_windows()
+        self.send_what = QComboBox()
+        self.send_what.addItem("Everything new since the last send (recommended)", "new_captions")
+        self.send_what.addItem("Only the last caption lines", "screen_lines")
+        self.send_what.setCurrentIndex(max(0, self.send_what.findData(self.s.send_mode)))
+        f.addRow("Ctrl+Enter sends", self.send_what)
         self.line_count = QSpinBox()
         self.line_count.setRange(1, 10)
         self.line_count.setSuffix(" lines")
         self.line_count.setValue(self.s.screen_line_count)
         self.line_count.setToolTip("Ctrl+Enter sends this many caption lines, counted from the bottom of "
                                    "the captions as shown on screen.")
-        f.addRow("Ctrl+Enter sends the last", self.line_count)
+        self.line_count.setEnabled(self.send_what.currentData() == "screen_lines")
+        self.send_what.currentIndexChanged.connect(
+            lambda _i: self.line_count.setEnabled(self.send_what.currentData() == "screen_lines"))
+        f.addRow("Number of lines", self.line_count)
         self.ocr_lang = QLineEdit(self.s.ocr_language)
         self.ocr_lang.setToolTip("Only for Screen OCR, e.g. en-US or en-GB. The caption region is set "
                                  "with 'Select Caption Region' in the dashboard.")
         f.addRow("OCR language", self.ocr_lang)
         f.addRow(_note("Meet captions: turn on captions (CC) in Meet. Windows Live Captions: Win + Ctrl + L, "
-                       "language in its ⚙ menu. Fewer lines = shorter message = faster ChatGPT reply."))
+                       "language in its ⚙ menu."))
         return w
 
     def _refresh_windows(self) -> None:
@@ -245,7 +253,7 @@ class SettingsDialog(QDialog):
             setattr(s.hotkeys, name, edit.text().strip().lower())
         s.capture_mode = self.capture_mode.currentData()
         s.window_hwnd = int(self.window_combo.currentData() or 0)
-        s.send_mode = "screen_lines"
+        s.send_mode = self.send_what.currentData()
         s.screen_line_count = self.line_count.value()
         s.ocr_language = self.ocr_lang.text().strip() or "en-US"
         s.chatgpt_hwnd = int(self.chatgpt_combo.currentData() or 0)

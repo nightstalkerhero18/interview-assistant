@@ -116,6 +116,8 @@ class AppController(QObject):
         self._quitting = False
         self._clipboard_restore = (None, None)
         self._busy = False                      # one Ctrl+Enter at a time (wait, extract, send)
+        self._last_destination: str | None = None  # conversation the last question was written for
+        self._pending_question: CapturedQuestion | None = None  # its bookmark moves once the paste succeeds
         self._pending_sent_text = ""            # question text to record as sent once the paste succeeds
         self._bound: tuple[int, str] | None = None  # (ChatGPT hwnd, conversation) confirmed this session
         self.dupes = DuplicateDetector(self.settings.min_send_interval_s, self.settings.duplicate_similarity)
@@ -361,12 +363,16 @@ class AppController(QObject):
 
     def _ask_now(self, pressed_at: float, target: str) -> None:
         try:
+            if not self._destination_known(target):
+                return
             q = self._capture_question(target)
             if q is None:
                 return
             # A caption window always overlaps the previous one, so only an unchanged window is a repeat.
             exact = self.settings.send_mode in ("screen_lines", "last_sentences", "page_captions", "recent_captions")
-            decision = self.dupes.check(q.text, threshold=1.0 if exact else None)
+            # New captions are never a repeat, even if the same words were said again (threshold > 1).
+            decision = self.dupes.check(q.text, threshold=1.1 if q.since_last is not None else
+                                        1.0 if exact else None)
             if not decision.send:
                 self._status(decision.reason)
                 self._note(f"Not sent: {decision.reason}", target)
@@ -380,20 +386,45 @@ class AppController(QObject):
                     return
                 q.text = dlg.question()
             self._last_question = q
-            self.window.set_question(q.text)
-            self.dashboard.set_question(q.text)
+            self.window.set_question(self._shown(q.text))
+            self.dashboard.set_question(self._shown(q.text))
             self._watch_for_late_words()
             if target in ("api", "both"):
                 self.dupes.record_sent(q.text)
                 self._submit(q, pressed_at)
+                if target == "api" and q.since_last is not None:
+                    self.buffer.mark_sent("api", q.mark)
             if target in ("chatgpt", "both"):
                 if target == "chatgpt":
                     self.window.set_answer("_Sending to ChatGPT — the answer appears in the ChatGPT window._")
-                if self._send_to_chatgpt(self._chatgpt_message(q), sent_text=q.text):
+                if self._send_to_chatgpt(self._chatgpt_message(q), sent_text=q.text, question=q):
+                    self._last_destination = self._destination("chatgpt")
                     return  # _busy is cleared when the ChatGPT result arrives
         finally:
             if not self._chatgpt_busy:
                 self._busy = False
+
+    @staticmethod
+    def _shown(text: str, limit: int = 300) -> str:
+        """The end of a long text, for the small labels in our windows."""
+        return text if len(text) <= limit else "…" + text[-limit:]
+
+    def _destination(self, target: str) -> str:
+        """Whose bookmark counts: each ChatGPT conversation has its own."""
+        return "api" if target == "api" else (self._bound or (0, ""))[1]
+
+    def _destination_known(self, target: str) -> bool:
+        """Ask for the conversation first if that decides which captions are new to it."""
+        if (target == "api" or self._bound is not None or self.settings.send_mode != "new_captions"
+                or not self.buffer.has_marks):
+            return True
+        try:
+            if self._confirm_conversation() is not None:
+                return True
+            self._status("Not sent: ChatGPT conversation not confirmed.")
+        except ChromeNotResponding as exc:
+            self._status(f"Not sent: {exc}", error=True)
+        return False
 
     def _note(self, note: str, target: str) -> None:
         if self.settings.save_captions:
@@ -407,7 +438,13 @@ class AppController(QObject):
         # With question_from_anyone, my own captions are not skipped when picking the question.
         selection_selves = () if s.question_from_anyone else s.self_speaker_names
         t0 = time.perf_counter()
-        if s.send_mode == "screen_lines":
+        if s.send_mode == "new_captions":
+            q = self.buffer.build_new_question(self._destination(target))
+            if q is None and self.buffer.paragraphs():
+                self._status("Nothing new since the last send. Ctrl+Shift+R sends the last message again.")
+                self._note("Not sent: nothing new since the last send.", target)
+                return None
+        elif s.send_mode == "screen_lines":
             from app.capture.screen_lines import estimate_lines, screen_lines_question
             # Real line breaks from Chrome; an estimate for Live Captions / OCR or if Chrome gave none.
             lines = self.worker.last_screen_lines or estimate_lines(
@@ -469,7 +506,7 @@ class AppController(QObject):
         return self._chatgpt_question_text(q)
 
     def _chatgpt_question_text(self, q: CapturedQuestion) -> str:
-        return build_chatgpt_question(q, live_captions=self.settings.capture_mode == "livecaptions")
+        return build_chatgpt_question(q)
 
     def prime_chatgpt(self) -> None:
         """Paste the one-time setup (answer style, resume, job description) into ChatGPT."""
@@ -519,7 +556,7 @@ class AppController(QObject):
         self._bind(target.hwnd, conversation, target.title)
         self._status("ChatGPT conversation selected for this session.")
 
-    def _send_to_chatgpt(self, text: str, sent_text: str = "") -> bool:
+    def _send_to_chatgpt(self, text: str, sent_text: str = "", question: CapturedQuestion | None = None) -> bool:
         """Start a paste into ChatGPT on a worker thread. Returns False if nothing was started."""
         if self.target_override == "api":  # every ChatGPT paste goes through here
             self._status("Test mode: nothing is pasted into ChatGPT.")
@@ -536,6 +573,7 @@ class AppController(QObject):
             return False
         self._chatgpt_busy = True
         self._pending_sent_text = sent_text
+        self._pending_question = question
         clipboard = QGuiApplication.clipboard()
         saved = snapshot_clipboard(clipboard)
         clipboard.setText(text)
@@ -571,7 +609,10 @@ class AppController(QObject):
                  f"{res.paste_ms:.0f}" if res.paste_ms is not None else "-")
         if ok and self._pending_sent_text:
             self.dupes.record_sent(self._pending_sent_text)
-        self._pending_sent_text = ""
+        q = self._pending_question
+        if ok and q is not None and q.since_last is not None:
+            self.buffer.mark_sent(self._destination("chatgpt"), q.mark)
+        self._pending_sent_text, self._pending_question = "", None
         self._status(message, error=not ok)
         self._update_metrics()
         if not ok:
@@ -594,7 +635,10 @@ class AppController(QObject):
             return
         target = self.target_override or self.settings.answer_target
         if target in ("chatgpt", "both"):
-            self._send_to_chatgpt(self._chatgpt_message(self._last_question), sent_text=self._last_question.text)
+            q = self._last_question
+            # If its first paste failed, this one moves the bookmark; not in another conversation, though.
+            same = self._last_destination == self._destination("chatgpt")
+            self._send_to_chatgpt(self._chatgpt_message(q), sent_text=q.text, question=q if same else None)
         if target in ("api", "both"):
             self._submit(self._last_question, time.perf_counter())
 

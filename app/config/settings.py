@@ -25,8 +25,8 @@ ANSWER_MODES = ("short", "standard", "detailed")
 CAPTURE_MODES = ("auto", "accessibility", "ocr", "livecaptions")
 THEMES = ("system", "light", "dark")
 ANSWER_TARGETS = ("api", "chatgpt", "both")
-SEND_MODES = ("screen_lines", "last_sentences", "page_captions", "recent_captions", "latest_question", "paragraphs")
-SETTINGS_VERSION = 9
+SEND_MODES = ("new_captions", "screen_lines", "last_sentences", "page_captions", "recent_captions", "latest_question", "paragraphs")
+SETTINGS_VERSION = 10
 
 DEFAULT_ANSWER_STYLE = """I will share my resume and the job description. When I ask interview questions, respond with answers that sound like natural human speech so I can read them directly in a live interview.
 
@@ -193,12 +193,13 @@ class Settings:
 
     # Answers
     answer_mode: str = "standard"
-    # What Ctrl+Enter sends: "screen_lines" (the last screen_line_count caption lines as wrapped on
+    # What Ctrl+Enter sends: "new_captions" (everything since the last successful send to that ChatGPT
+    # conversation), "screen_lines" (the last screen_line_count caption lines as wrapped on
     # screen; short, so ChatGPT replies fast), "last_sentences" (the last last_sentence_count caption sentences; short,
     # so ChatGPT replies fast), "page_captions" (everything in Meet's caption area), "recent_captions" (the original captions of the last
     # recent_caption_seconds; ChatGPT finds the question), "latest_question" (extracted question,
     # plus a little context when incomplete) or "paragraphs" (last paragraphs + earlier context).
-    send_mode: str = "screen_lines"
+    send_mode: str = "new_captions"
     screen_line_count: int = 3
     last_sentence_count: int = 3
     page_caption_max_chars: int = 12000
@@ -275,7 +276,7 @@ class Settings:
         if self.answer_mode not in ANSWER_MODES:
             self.answer_mode = "standard"
         if self.send_mode not in SEND_MODES:
-            self.send_mode = "screen_lines"
+            self.send_mode = "new_captions"
         self.screen_line_count = int(min(max(self.screen_line_count, 1), 10))
         self.last_sentence_count = int(min(max(self.last_sentence_count, 1), 10))
         self.recent_caption_seconds = int(min(max(self.recent_caption_seconds, 5), 600))
@@ -356,6 +357,9 @@ class Settings:
             # Version 9: the detailed live-interview answer style (user request). Any earlier
             # default answer style the user never edited is replaced; an edited style is kept.
             s.answer_style = DEFAULT_ANSWER_STYLE
+        if int((data or {}).get("settings_version", 1)) < 10:
+            # Version 10: a few lines often missed the question, so everything new is sent (user request).
+            s.send_mode = "new_captions"
         s.settings_version = SETTINGS_VERSION
         return s.validate()
 

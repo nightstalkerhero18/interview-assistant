@@ -82,6 +82,8 @@ class CapturedQuestion:
     speakers: list[str] = field(default_factory=list)
     captured_at: float = field(default_factory=time.time)
     full_text: str = ""           # everything captured, when ``text`` is only the last question
+    since_last: bool | None = None  # "new captions" mode: True after an earlier send, False for the first
+    mark: dict[int, list[str]] = field(default_factory=dict)  # bookmark to store once this was sent
 
 
 def split_sentences(text: str) -> list[str]:
@@ -220,10 +222,26 @@ def merge_words(old: list[str], new: list[str], head_tolerance: int = 3,
     ok, nk = _keys(old), _keys(new)
     if ok == nk:
         return list(new)  # same words, maybe different punctuation/casing -> take latest
+    # The usual case in a long talk: ``new`` continues ``old`` word for word, and the start of ``old``
+    # may have scrolled away. Checked before the fuzzy match, which would drop that start.
+    for k in range(min(len(ok), len(nk)), max(3, len(nk) // 2) - 1, -1):
+        if ok[-1] == nk[k - 1] and ok[-k:] == nk[:k]:
+            return list(old[:-k]) + list(new)
+    # Same words with a few revised / misread (Meet corrections, OCR noise). Only the end of ``old``
+    # is compared, because the start may have scrolled away; that start is kept.
+    if min(len(ok), len(nk)) >= 5:
+        offset = max(0, len(ok) - len(nk) - 8)
+        blocks = [b for b in SequenceMatcher(None, ok[offset:], nk, autojunk=False).get_matching_blocks() if b.size]
+        if blocks:
+            tail_len = len(ok) - offset
+            scrolled = max(0, blocks[0].a - blocks[0].b)
+            if 2 * sum(b.size for b in blocks) >= fuzzy_ratio * (tail_len - scrolled + len(nk)):
+                last = blocks[-1]
+                grew = len(nk) - (last.b + last.size) > tail_len - (last.a + last.size)
+                if not allow_revision and not grew:
+                    return list(old)
+                return list(old[:offset + scrolled]) + list(new)
     sm = SequenceMatcher(None, ok, nk, autojunk=False)
-    # Same sentence with a few words revised / misread (Meet corrections, OCR noise)
-    if min(len(ok), len(nk)) >= 5 and sm.ratio() >= fuzzy_ratio:
-        return list(new) if allow_revision else list(old)
     # Rolling window (Live Captions, long Meet blocks): the end of ``old`` is the start of ``new``.
     # Checked explicitly because the longest common run can be an earlier, equally long repeat
     # (e.g. a repeated "you know") and then the continuation would be missed.
@@ -304,6 +322,34 @@ def drop_seen_captions(old: Sequence[tuple[str | None, str]],
     return rest
 
 
+MAX_NEW_CHARS = 9000  # ChatGPT turns pastes over 10,000 characters into a file attachment
+LEFT_OUT = "(earlier captions left out) …"
+
+
+def _sent_word_count(sent: Sequence[str], words: Sequence[str]) -> int:
+    """How many of ``words`` were already sent, when ``sent`` is an earlier version of them.
+
+    Works on positions, so repeated words do not matter. Captions may have revised words since:
+    when unsure, words count as not sent (sent twice is harmless, a missing question is not).
+    """
+    ok, nk = _keys(sent), _keys(words)
+    same = 0
+    while same < min(len(ok), len(nk)) and ok[same] == nk[same]:
+        same += 1
+    if same == len(ok) or same == len(nk):
+        return same
+    a, b = ok[same:], nk[same:]
+    end_a = end_b = 0
+    for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+        # A short match further away is another use of the same word, not the same place.
+        if m.size and abs(m.a - m.b) <= max(1, m.size // 2):
+            end_a, end_b = m.a + m.size, m.b + m.size
+    left = len(a) - end_a
+    if left <= 3 and len(b) - end_b <= left:
+        return len(nk)  # only the last few words were corrected; nothing was added
+    return same + end_b
+
+
 class CaptionBuffer:
     """Thread-safe rolling buffer of caption paragraphs."""
 
@@ -323,6 +369,8 @@ class CaptionBuffer:
         self._clock = clock
         self._lock = threading.RLock()
         self._next_id = 1
+        # Bookmarks: destination (ChatGPT conversation) -> {paragraph id: its words when last sent}
+        self._marks: dict[str, dict[int, list[str]]] = {}
         self.version = 0                 # increments on every content change
         self.last_text_time: float | None = None
         self.last_content_change: float = 0.0   # clock time of the last caption text change
@@ -364,9 +412,11 @@ class CaptionBuffer:
                 para.updated = now
                 para.marks.append((now, len(merged)))
                 return True
-            # only a non-final paragraph, or the newest one of this speaker, may grow
-            if para.finalized and para is not self._latest_for(para.speaker):
-                return False
+            # An older paragraph is updated in place (Meet corrects blocks that are still on screen).
+            # A fragment of a few words proves nothing: "Yes." is not the start of a later "Yes, I
+            # did", and the whole talk that followed such a fragment used to be ignored.
+            if para.finalized and len(para.words) < 5 and para is not self._latest_for(para.speaker):
+                continue
             para.words = merged
             para.updated = now
             para.marks.append((now, len(merged)))
@@ -421,6 +471,7 @@ class CaptionBuffer:
         with self._lock:
             self._paras.clear()
             self._archive.clear()
+            self._marks.clear()
             self.version += 1
 
     def all_paragraphs(self) -> list[Paragraph]:
@@ -429,6 +480,39 @@ class CaptionBuffer:
             archived = [Paragraph(p.id, p.speaker, list(p.words), p.started, p.updated, True)
                         for p in self._archive]
         return archived + self.paragraphs()
+
+    @property
+    def has_marks(self) -> bool:
+        return bool(self._marks)
+
+    def mark_sent(self, destination: str, mark: dict[int, list[str]]) -> None:
+        """Move the bookmark. Call only after ``build_new_question``'s text really was sent."""
+        with self._lock:
+            self._marks[destination] = mark
+
+    def build_new_question(self, destination: str, max_chars: int = MAX_NEW_CHARS) -> CapturedQuestion | None:
+        """Everything said since the last send to ``destination`` (everything so far, the first time)."""
+        with self._lock:
+            paras = self.all_paragraphs()
+            sent = self._marks.get(destination)
+        rows: list[tuple[str | None, str]] = []
+        for p in paras:
+            old = (sent or {}).get(p.id)
+            text = join_tokens(p.words[_sent_word_count(old, p.words):] if old else p.words)
+            if not text:
+                continue
+            if rows and rows[-1][0] == p.speaker:
+                rows[-1] = (p.speaker, f"{rows[-1][1]} {text}")
+            else:
+                rows.append((p.speaker, text))
+        if not rows:
+            return None
+        text = "\n".join(f"{speaker}: {t}" if speaker else t for speaker, t in rows)
+        if len(text) > max_chars:  # keep the newest part, from a whole word
+            text = LEFT_OUT + text[-(max_chars - len(LEFT_OUT)):].partition(" ")[2]
+        speakers = list(dict.fromkeys(speaker for speaker, _ in rows if speaker))
+        return CapturedQuestion(text=text, paragraphs=[], speakers=speakers, full_text=text,
+                                since_last=sent is not None, mark={p.id: p.words for p in paras})
 
     def now(self) -> float:
         return self._clock()

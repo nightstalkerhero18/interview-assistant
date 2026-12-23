@@ -38,6 +38,8 @@ def test_settings_dialog_save_roundtrip(qapp, tmp_path):
     dlg = SettingsDialog(s, window_lister=lambda: [])
     dlg.company.setText("Globex")
     dlg.hk_ask.setText("ctrl+alt+enter")
+    assert dlg.send_what.currentData() == "new_captions" and not dlg.line_count.isEnabled()
+    dlg.send_what.setCurrentIndex(dlg.send_what.findData("screen_lines"))
     dlg.line_count.setValue(2)
     dlg.capture_mode.setCurrentIndex(dlg.capture_mode.findData("livecaptions"))
     dlg._save()

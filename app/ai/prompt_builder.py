@@ -102,17 +102,17 @@ class PromptCache:
 # ---------------------------------------------------------------- ChatGPT app
 # Every Ctrl+Enter message is: header, captions, blank line, instruction. Both texts are short on
 # purpose, so the captions are most of the message. The detailed rules are given once, in the setup.
-CAPTIONS_HEADER = "Recent captions:"
-LIVE_CAPTIONS_HEADER = "Recent captions (no speaker names; some lines may be my own words):"
+NO_SPEAKERS_NOTE = "no speaker names; some lines may be my own words"
 CHATGPT_QUESTION_INSTRUCTION = (
-    "If there is a question for me, answer the newest one, following my interview instructions above. "
-    'If not, reply only "Noted" and remember this as background.')
+    "If the interviewer is waiting for an answer from me, write it, following my interview instructions "
+    "above. If they asked several questions together, answer all of them in order. If there is no "
+    'question, reply only "Noted" and remember this as background.')
 
 # Part of the one-time setup message.
 CAPTION_RULES = """- I will paste live captions as the interview goes on. They come from speech recognition, so expect wrong words and missing punctuation, and work out what was meant.
 - Some lines may be my own words. Never treat those as the interviewer's question.
 - If there is a question for me, write the answer I should say. Start with the answer itself, ready to read aloud.
-- If there are several questions, answer the newest. Skip any you already answered, unless it is asked again.
+- If the interviewer asks several questions together, answer all of them in order, as one natural reply. Skip earlier questions that were already answered, by you or by me in the captions, unless they are asked again.
 - If there is no question for me, reply only "Noted" and use the captions as background for later answers.
 - Use only my real experience from my resume."""
 
@@ -136,7 +136,10 @@ def build_chatgpt_primer(ctx: InterviewContext, answer_style: str) -> str:
     return "\n\n".join(parts)
 
 
-def build_chatgpt_question(question: CapturedQuestion, live_captions: bool = False) -> str:
-    """The message for one Ctrl+Enter. ``live_captions``: from Windows Live Captions (no speaker names)."""
-    header = LIVE_CAPTIONS_HEADER if live_captions else CAPTIONS_HEADER
-    return f"{header}\n{question.text}\n\n{CHATGPT_QUESTION_INSTRUCTION}"
+def build_chatgpt_question(question: CapturedQuestion) -> str:
+    """The message for one Ctrl+Enter."""
+    header = {None: "Recent captions", False: "Captions so far",
+              True: "New captions since my last message"}[question.since_last]
+    if not question.speakers:  # Windows Live Captions, and OCR when it finds no names
+        header += f" ({NO_SPEAKERS_NOTE})"
+    return f"{header}:\n{question.text}\n\n{CHATGPT_QUESTION_INSTRUCTION}"

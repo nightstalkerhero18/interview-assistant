@@ -4,8 +4,8 @@ A Windows 11 desktop app for English (en-US) software engineering interviews on 
 
 1. It reads **live Google Meet captions** from the Chrome window you already use (your normal,
    signed-in profile).
-2. When you press **Ctrl+Enter**, it extracts the **interviewer's latest question**.
-3. It pastes that question into **your existing ChatGPT conversation** (chatgpt.com in your own
+2. When you press **Ctrl+Enter**, it takes **everything said since your last send**.
+3. It pastes that text into **your existing ChatGPT conversation** (chatgpt.com in your own
    Chrome, or the ChatGPT desktop app).
 
 **No OpenAI API key and no API billing.** No Chrome extension, no new browser profile, no
@@ -73,8 +73,15 @@ them. Send *Send interview setup to ChatGPT* again in a new chat so ChatGPT gets
 1. **Waits for Meet to show your last words.** Meet shows captions 0.5–2 s after speech. In real
    calls, a press right after speaking came before the last sentence was on screen. So the app
    always waits at least 1.5 s, then until captions have been still for 0.6 s, max 4 s.
-2. **Takes the last 3 caption lines on screen** (default; Settings → Captions → *Ctrl+Enter
-   sends the last*, 1–10 lines). These are the lines as Meet shows them, wrapped at
+2. **Takes everything said since your last send** (default). A bookmark remembers where the last
+   message ended, so nothing is repeated and ChatGPT gets the whole interview. The bookmark moves
+   only after a successful paste, and each ChatGPT conversation has its own: a new chat gets the
+   whole interview so far. A message holds at most 9,000 characters (about 10 minutes of speech),
+   because ChatGPT turns longer pastes into file attachments; if there is more, the oldest part is
+   left out. During a very long explanation, press Ctrl+Enter now and then to send all of it.
+
+   Other modes:
+   * *Last caption lines on screen* (Settings → Captions → *Ctrl+Enter sends*, 1–10 lines). These are the lines as Meet shows them, wrapped at
    the edge of the caption area, counted from the bottom; speaker-name rows are not counted. A
    short message makes ChatGPT reply much faster than sending every caption. Lines of one speaker
    are joined into one "Speaker: text" row. Chrome and Windows Live Captions both report where
@@ -82,8 +89,6 @@ them. Send *Send interview setup to ChatGPT* again in a new chat so ChatGPT gets
    about 80 English letters (40 CJK characters) wide; the same estimate is used for a moment
    if a line read fails while the text is moving. If Meet has already cleared its captions, the
    last captions the app saw are used.
-
-   Other modes:
    * *Last N caption sentences*.
    * *All captions shown on the Meet page* (newest 12,000 characters at most). Slower replies.
    * *Original captions of the last N seconds* (default 30 s, counted back from the last caption
@@ -95,8 +100,9 @@ them. Send *Send interview setup to ChatGPT* again in a new chat so ChatGPT gets
    How many years have you worked as a full-stack engineer?" → "How many years have you worked as
    a full-stack engineer?"
 3. **Skips accidental repeats** (`app/processing/duplicate_detector.py`). Presses closer than 2 s
-   are ignored. If nothing new was said since the last send, it is skipped; press Ctrl+Enter again
-   within 8 s to send it anyway. Only one Ctrl+Enter is handled at a time.
+   are ignored. If nothing new was said since the last send, nothing is sent; Ctrl+Shift+R sends
+   the last message again. (In the other modes, press Ctrl+Enter again within 8 s to send the same
+   text anyway.) Only one Ctrl+Enter is handled at a time.
 4. **Optional preview:** with *Preview and edit the question before sending*, an editable dialog
    opens first.
 5. **Pastes into ChatGPT**, only after checking that:
@@ -113,10 +119,10 @@ them. Send *Send interview setup to ChatGPT* again in a new chat so ChatGPT gets
 ### The message sent to ChatGPT
 
 ```text
-Recent captions:
+New captions since my last message:
 Sarah: Thank you. Tell me about your experience. How many years have you worked as a full-stack engineer?
 
-If there is a question for me, answer the newest one, following my interview instructions above. If not, reply only "Noted" and remember this as background.
+If the interviewer is waiting for an answer from me, write it, following my interview instructions above. If they asked several questions together, answer all of them in order. If there is no question, reply only "Noted" and remember this as background.
 ```
 
 The text around the captions is short on purpose. The full rules (how to read captions, tone, length,
@@ -177,7 +183,7 @@ Speakers: Sarah, You
 
 | Hotkey | Action |
 |---|---|
-| **Ctrl+Enter** | Capture the latest question and send it (to ChatGPT by default) |
+| **Ctrl+Enter** | Send everything new since the last send (to ChatGPT by default) |
 | Ctrl+Shift+Enter | Send to ChatGPT, whatever Ctrl+Enter is set to |
 | Ctrl+Shift+R | Send the last question again (no duplicate check) |
 | Ctrl+Shift+C | Copy the answer shown in the floating window (OpenAI API mode) |
