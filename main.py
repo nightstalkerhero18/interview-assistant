@@ -127,11 +127,25 @@ def main(argv: list[str] | None = None) -> int:
         from app.utils.single_instance import take_over
         app._single_instance = take_over(app, app.quit)
     controller = AppController(app, store, simulate=simulate, fake_ai=fake_ai)
+    app.aboutToQuit.connect(_exit_even_if_stuck)
     app.aboutToQuit.connect(controller.shutdown)
     controller.start()
     if args.self_test:
         _schedule_self_test(app, controller, Path(args.self_test))
     return app.exec()
+
+
+def _exit_even_if_stuck(after_s: float = 12.0) -> None:
+    """Never stay in the background after quitting, e.g. if another program blocks a thread's cleanup."""
+    import threading
+
+    def force():
+        logging.getLogger("main").warning("Shutdown took over %.0f s; ending the process", after_s)
+        os._exit(0)
+
+    timer = threading.Timer(after_s, force)
+    timer.daemon = True
+    timer.start()
 
 
 def _schedule_self_test(app, controller, out: Path) -> None:

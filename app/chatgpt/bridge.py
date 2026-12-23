@@ -83,10 +83,18 @@ def is_chatgpt_window(title: str, exe: str, url_reader: Callable[[], str] | None
     return None
 
 
+FIND_TIMEOUT_S = 2.5  # for all windows together, when Chrome does not answer
+
+
 def find_chatgpt_windows() -> list[ChatGPTWindow]:
+    """Open ChatGPT windows. A Chrome window that does not answer in time is left out."""
     if not cd.IS_WINDOWS:
         return []
     found: list[ChatGPTWindow] = []
+    deadline = time.monotonic() + FIND_TIMEOUT_S
+
+    def read_url(hwnd: int) -> str:
+        return cd.read_chrome_url(hwnd, min(cd.URL_TIMEOUT_S, deadline - time.monotonic()))
 
     @cd.EnumWindowsProc
     def _cb(hwnd, _lparam):
@@ -96,7 +104,7 @@ def find_chatgpt_windows() -> list[ChatGPTWindow]:
             w = cd.describe_window(hwnd)
             is_browser_window = w is not None and cd._class_name(hwnd) == cd.CHROME_CLASS
             if w and w.title and (is_browser_window or w.exe in CHATGPT_EXES):
-                kind = is_chatgpt_window(w.title, w.exe, lambda: cd.read_chrome_url(hwnd))
+                kind = is_chatgpt_window(w.title, w.exe, lambda: read_url(hwnd))
                 if kind:
                     found.append(ChatGPTWindow(hwnd, w.title, kind))
         except Exception:
@@ -349,6 +357,8 @@ class ChatGPTBridge:
         """
         t0 = time.perf_counter()
         target = self.resolve_target(preferred_hwnd)
+        if target is None and cd.chrome_unresponsive():
+            return SendResult(False, cd.CHROME_BUSY_TEXT + " Nothing was sent.")
         if target is None:
             return SendResult(False, "No ChatGPT window found. Open the ChatGPT app, or chatgpt.com as the "
                                      "active tab of its own Chrome window.")
@@ -356,7 +366,10 @@ class ChatGPTBridge:
             return SendResult(False, "ChatGPT is a tab in the same Chrome window as the meeting. Drag the "
                                      "ChatGPT tab out into its own window.")
         if expected_conversation:
-            now_showing = self._conversation_of(target)
+            try:
+                now_showing = self._conversation_of(target)
+            except cd.ChromeNotResponding:  # cannot verify the conversation: never paste blindly
+                return SendResult(False, cd.CHROME_BUSY_TEXT + " Nothing was sent.")
             if normalize_conversation(now_showing) != normalize_conversation(expected_conversation):
                 return SendResult(False, f"The ChatGPT window now shows a different conversation ({now_showing}) "
                                          "— nothing was sent. Switch back to your interview chat, or bind the "

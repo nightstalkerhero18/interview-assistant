@@ -10,6 +10,8 @@ import logging
 import os
 import re
 import sys
+import threading
+import time
 from ctypes import wintypes
 from dataclasses import dataclass
 
@@ -151,14 +153,68 @@ def find_render_widget(hwnd: int) -> int:
     return found[0] if found else 0
 
 
-def read_chrome_url(hwnd: int) -> str:
-    """Address-bar text of a Chrome window's active tab (read-only, via UI Automation).
+URL_TIMEOUT_S = 1.5       # a normal read takes 30-150 ms
+URL_RETRY_AFTER_S = 10.0  # an unanswered read is given up after this, and a new one is started
+CHROME_BUSY_TEXT = "Chrome is not responding. Wait a few seconds and try again; if it keeps happening, restart Chrome."
+
+
+class ChromeNotResponding(Exception):
+    """Chrome did not answer a UI Automation call in time."""
+
+
+class _UrlRead:
+    def __init__(self) -> None:
+        self.started = time.monotonic()
+        self.done = threading.Event()
+        self.url = ""
+
+
+_url_reads: dict[int, _UrlRead] = {}  # hwnd -> read in progress
+_url_lock = threading.Lock()
+
+
+def read_chrome_url(hwnd: int, timeout_s: float = URL_TIMEOUT_S) -> str:
+    """Address-bar text of a Chrome window's active tab ("" if it has none).
+
+    UI Automation calls have no usable time limit: in real use one never returned and froze the
+    whole app. So the read runs on its own thread; raises ChromeNotResponding after ``timeout_s``.
+    """
+    if not IS_WINDOWS or not hwnd:
+        return ""
+    with _url_lock:
+        read = _url_reads.get(hwnd)
+        if read is None or time.monotonic() - read.started > URL_RETRY_AFTER_S:
+            read = _url_reads[hwnd] = _UrlRead()
+
+            def run(read=read):
+                try:
+                    read.url = _read_chrome_url_uia(hwnd)
+                finally:
+                    with _url_lock:
+                        if _url_reads.get(hwnd) is read:
+                            del _url_reads[hwnd]
+                    read.done.set()
+
+            threading.Thread(target=run, name="ChromeUrl", daemon=True).start()
+    if not read.done.wait(max(0.0, timeout_s)):
+        log.warning("Chrome window %s did not answer within %.1f s", hwnd, timeout_s)
+        raise ChromeNotResponding(CHROME_BUSY_TEXT)
+    return read.url
+
+
+def chrome_unresponsive() -> bool:
+    """True while an address-bar read has been waiting longer than the normal time limit."""
+    now = time.monotonic()
+    with _url_lock:
+        return any(now - r.started >= URL_TIMEOUT_S for r in _url_reads.values())
+
+
+def _read_chrome_url_uia(hwnd: int) -> str:
+    """The read itself (read-only, via UI Automation).
 
     Chrome's toolbar is always exposed to UIA (verified), unlike page content.
     Matched by the omnibox class name, which does not change with the UI language.
     """
-    if not IS_WINDOWS or not hwnd:
-        return ""
     try:
         import uiautomation as auto
         with auto.UIAutomationInitializerInThread():

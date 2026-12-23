@@ -192,8 +192,9 @@ again closes the running copy.
   capture method and status, OCR language check, **Select Caption Region**, Live Captions, ChatGPT
   window picker, confirmed conversation, **Auto-submit** and **Preview** toggles, latest recognized
   caption, the text sent, send status, errors and timings, **Send captions to ChatGPT now**,
-  **Pause capture**, **End interview**. Closing it keeps the app running in the tray; click the
-  tray icon to bring it back.
+  **Pause capture**, **End interview**. Closing it (X or Alt+F4) quits the
+  app completely: the answer window and the tray icon close too, and the transcript is saved. To keep
+  the app running out of the way, minimize it.
 * **Floating answer window (OpenAI API mode only):** always on top, never takes keyboard focus.
   Draggable, resizable, adjustable opacity and font size, Copy and Hide buttons. It is not shown
   when answers go to ChatGPT, because the answer is in the ChatGPT window.

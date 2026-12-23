@@ -174,6 +174,10 @@ class FloatingWindow(QWidget):
         self.setWindowOpacity(opacity)
         self._dirty = True
 
+    def closeEvent(self, event) -> None:
+        super().closeEvent(event)
+        self.quit_clicked.emit()  # Alt+F4 quits, like the × button
+
     def showEvent(self, event) -> None:
         super().showEvent(event)
         if self._no_activate and sys.platform == "win32":

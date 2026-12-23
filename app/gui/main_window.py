@@ -29,6 +29,7 @@ class DashboardWindow(QWidget):
     toggle_answer_window_clicked = Signal()
     send_now_clicked = Signal()
     pause_clicked = Signal()
+    closed = Signal()  # X button or Alt+F4
 
     def __init__(self):
         super().__init__(None, Qt.Window)
@@ -133,6 +134,10 @@ class DashboardWindow(QWidget):
         buttons.addStretch(1)
         buttons.addWidget(settings)
         lay.addLayout(buttons)
+
+    def closeEvent(self, event) -> None:
+        super().closeEvent(event)
+        self.closed.emit()
 
     # ------------------------------------------------------------- updates
     def set_toggles(self, auto_submit: bool, review: bool) -> None:

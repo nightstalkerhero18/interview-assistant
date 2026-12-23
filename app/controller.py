@@ -20,7 +20,8 @@ from app.ai.prompt_builder import (MAX_OUTPUT_TOKENS, PromptCache, build_chatgpt
                                    build_user_prompt)
 from app.capture.caption_buffer import CaptionBuffer, CapturedQuestion
 from app.capture.capture_worker import CaptureStatus, CaptureWorker
-from app.capture.chrome_detector import list_chrome_windows
+from app.capture.chrome_detector import (CHROME_BUSY_TEXT, ChromeNotResponding, chrome_unresponsive,
+                                         list_chrome_windows)
 from app.chatgpt.bridge import ChatGPTBridge, SendResult, find_chatgpt_windows
 from app.config.settings import Settings, SettingsStore, app_home
 from app.gui.floating_window import FloatingWindow
@@ -82,6 +83,7 @@ class _Bridge(QObject):
     ai_error = Signal(int, str)
     check_result = Signal(bool, str)
     chatgpt_result = Signal(object)  # SendResult
+    chatgpt_windows = Signal(object, bool)  # windows found, Chrome not responding
 
 
 class AppController(QObject):
@@ -110,6 +112,8 @@ class AppController(QObject):
         self.chatgpt = ChatGPTBridge()
         self.caption_file = CaptionFileWriter(self.settings.captions_folder)
         self._chatgpt_busy = False
+        self._finding_windows = False
+        self._quitting = False
         self._clipboard_restore = (None, None)
         self._busy = False                      # one Ctrl+Enter at a time (wait, extract, send)
         self._pending_sent_text = ""            # question text to record as sent once the paste succeeds
@@ -178,10 +182,25 @@ class AppController(QObject):
         if self.settings.chatgpt_keep_on_top:
             self.chatgpt.set_topmost(self.settings.chatgpt_hwnd, True)
 
+    def quit(self) -> None:
+        """Exit the app completely: every window, the tray icon and the background threads."""
+        if self._quitting:
+            return
+        self._quitting = True
+        # Not directly: this can be called from a window's closeEvent, and quitting closes windows.
+        QTimer.singleShot(0, self.app.quit)
+
     def shutdown(self) -> None:
         log.info("Shutting down")
+        self._quitting = True
         self._autosave_transcript()
         self._save_geometry()
+        # Everything visible goes first; stopping the threads below can take a few seconds.
+        if self._tray:
+            self._tray.hide()
+        for w in (self._transcript_dialog, self.window, self.dashboard):
+            if w is not None:
+                w.close()
         self._metrics_timer.stop()
         self.hotkeys.stop()
         self.worker.stop()
@@ -192,8 +211,6 @@ class AppController(QObject):
                 self.chatgpt.set_topmost(self.settings.chatgpt_hwnd, False)
             except Exception:
                 pass
-        if self._tray:
-            self._tray.hide()
 
     def _new_worker(self) -> CaptureWorker:
         return CaptureWorker(self.settings, self.buffer, self.perf,
@@ -214,7 +231,7 @@ class AppController(QObject):
         w.pause_clicked.connect(self.toggle_pause)
         w.settings_clicked.connect(self.open_settings)
         w.hide_clicked.connect(self.window.hide)
-        w.quit_clicked.connect(self.app.quit)
+        w.quit_clicked.connect(self.quit)
         w.answer_mode_changed.connect(self._set_answer_mode)
         w.chatgpt_clicked.connect(self.send_question_to_chatgpt)
 
@@ -231,6 +248,7 @@ class AppController(QObject):
         b.ai_error.connect(self._on_ai_error)
         b.check_result.connect(self._on_check_result)
         b.chatgpt_result.connect(self._on_chatgpt_result)
+        b.chatgpt_windows.connect(self._on_chatgpt_windows)
 
     def _hotkey_bindings(self) -> dict:
         hk = self.settings.hotkeys
@@ -256,7 +274,7 @@ class AppController(QObject):
         for text, slot in (("Show dashboard", self.show_dashboard), ("Settings…", self.open_settings),
                            ("Pause / resume monitoring", self.toggle_pause),
                            ("Send interview setup to ChatGPT", self.prime_chatgpt),
-                           ("End interview — save whole transcript", self.end_interview), ("Quit", self.app.quit)):
+                           ("End interview — save whole transcript", self.end_interview), ("Quit", self.quit)):
             act = QAction(text, menu)
             act.triggered.connect(slot)
             menu.addAction(act)
@@ -468,11 +486,16 @@ class AppController(QObject):
         self._send_to_chatgpt(build_chatgpt_primer(self.context.build(s), s.answer_style))
 
     def _confirm_conversation(self) -> tuple[int, str] | None:
-        """The (window, conversation) to send to; asks once per session (spec: confirm destination)."""
+        """The (window, conversation) to send to; asks once per session (spec: confirm destination).
+
+        Raises ChromeNotResponding if Chrome does not say which conversation is open.
+        """
         s = self.settings
         if self._bound is not None:
             return self._bound
         target = self.chatgpt.resolve_target(s.chatgpt_hwnd)
+        if target is None and chrome_unresponsive():
+            raise ChromeNotResponding(CHROME_BUSY_TEXT)
         if target is None:
             return (s.chatgpt_hwnd, "")  # the bridge reports "no ChatGPT window" itself
         conversation = self.chatgpt.current_conversation(target)
@@ -495,16 +518,25 @@ class AppController(QObject):
     def bind_current_conversation(self) -> None:
         target = self.chatgpt.resolve_target(self.settings.chatgpt_hwnd)
         if target is None:
-            self._status("No ChatGPT window found.", error=True)
+            self._status(CHROME_BUSY_TEXT if chrome_unresponsive() else "No ChatGPT window found.", error=True)
             return
-        self._bind(target.hwnd, self.chatgpt.current_conversation(target), target.title)
+        try:
+            conversation = self.chatgpt.current_conversation(target)
+        except ChromeNotResponding as exc:
+            self._status(str(exc), error=True)
+            return
+        self._bind(target.hwnd, conversation, target.title)
         self._status("ChatGPT conversation selected for this session.")
 
     def _send_to_chatgpt(self, text: str, sent_text: str = "") -> bool:
         """Start a paste into ChatGPT on a worker thread. Returns False if nothing was started."""
         if self._chatgpt_busy:
             return False
-        bound = self._confirm_conversation()
+        try:
+            bound = self._confirm_conversation()
+        except ChromeNotResponding as exc:
+            self._status(f"Not sent: {exc}", error=True)
+            return False
         if bound is None:
             self._status("Not sent: ChatGPT conversation not confirmed.")
             return False
@@ -766,6 +798,7 @@ class AppController(QObject):
         d.toggle_answer_window_clicked.connect(self.toggle_window)
         d.send_now_clicked.connect(lambda: self.ask())
         d.pause_clicked.connect(self.toggle_pause)
+        d.closed.connect(self.quit)
         d.set_toggles(self.settings.chatgpt_auto_send, self.settings.review_before_send)
         d.set_conversation("not confirmed yet (asked on the first send)")
         self.bridge.buffer_changed.connect(self._on_buffer_changed)
@@ -787,11 +820,30 @@ class AppController(QObject):
             self.dashboard.set_caption(f"{p.speaker}: {p.text}" if p.speaker else p.text)
 
     def refresh_chatgpt_windows(self) -> None:
-        try:
-            wins = find_chatgpt_windows()
-        except Exception:
-            wins = []
+        """Update the window list. Searches on a worker thread: Chrome can be slow to answer."""
+        if self._finding_windows:
+            return
+        self._finding_windows = True
+
+        def run():
+            try:
+                wins = find_chatgpt_windows()
+            except Exception:
+                log.exception("ChatGPT window search failed")
+                wins = []
+            try:
+                self.bridge.chatgpt_windows.emit(wins, chrome_unresponsive())
+            except RuntimeError:
+                pass  # the app closed meanwhile
+
+        threading.Thread(target=run, name="FindChatGPT", daemon=True).start()
+
+    @Slot(object, bool)
+    def _on_chatgpt_windows(self, wins: list, unresponsive: bool) -> None:
+        self._finding_windows = False
         self.dashboard.set_chatgpt_windows(wins, self.settings.chatgpt_hwnd)
+        if unresponsive:
+            self._status(CHROME_BUSY_TEXT + " Then click Refresh.", error=True)
 
     def _choose_chatgpt_window(self, hwnd: int) -> None:
         self.settings.chatgpt_hwnd = hwnd

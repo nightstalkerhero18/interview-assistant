@@ -216,3 +216,89 @@ def test_page_captions_nothing_seen_yet(controller):
     c.worker.last_page_blocks = []
     _press(c)
     assert c.chatgpt.sent == []
+
+
+# ------------------------------------------------------- Chrome not answering
+@pytest.fixture
+def stuck_chrome(monkeypatch):
+    """One Chrome window whose address bar never answers (seen in real use: the app froze at startup)."""
+    import threading
+
+    from app.capture import chrome_detector as cd
+    release = threading.Event()
+    monkeypatch.setattr(cd, "IS_WINDOWS", True)
+    monkeypatch.setattr(cd, "URL_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(cd, "_url_reads", {})
+    monkeypatch.setattr(cd, "_read_chrome_url_uia", lambda hwnd: release.wait(20) and "" or "")
+    yield cd
+    release.set()
+
+
+def test_unanswered_address_read_times_out_and_is_not_piled_up(stuck_chrome):
+    import threading
+    import time
+    t0 = time.monotonic()
+    for _ in range(3):
+        with pytest.raises(stuck_chrome.ChromeNotResponding):
+            stuck_chrome.read_chrome_url(77, 0.2)
+    assert time.monotonic() - t0 < 2
+    assert stuck_chrome.chrome_unresponsive()
+    assert sum(t.name == "ChromeUrl" for t in threading.enumerate()) == 1
+
+
+def test_window_search_does_not_block_the_gui(controller, stuck_chrome, monkeypatch):
+    import time
+
+    import app.controller as ctl
+
+    def slow_search():
+        with pytest.raises(stuck_chrome.ChromeNotResponding):
+            stuck_chrome.read_chrome_url(77, 0.3)
+        return []
+    monkeypatch.setattr(ctl, "find_chatgpt_windows", slow_search)
+    t0 = time.monotonic()
+    controller.refresh_chatgpt_windows()
+    assert time.monotonic() - t0 < 0.1
+    _spin(700)
+    assert "Chrome is not responding" in controller.dashboard.error_label.text()
+    assert not controller._finding_windows
+
+
+def test_nothing_is_sent_when_the_conversation_cannot_be_checked(controller, stuck_chrome):
+    from app.chatgpt.bridge import ChatGPTBridge
+    c = controller
+    target = ChatGPTWindow(77, "ChatGPT - Google Chrome", "chrome")
+    c.chatgpt = ChatGPTBridge(win=object(), finder=lambda: [target])
+    c.buffer.update([CaptionBlock("How many years have you worked there?", "Sarah")])
+    _press(c)
+    assert "Chrome is not responding" in c.dashboard.error_label.text()
+    assert c._bound is None and not c._busy and not c._chatgpt_busy
+    res = c.chatgpt.send(77, 0, False, True, expected_conversation="chatgpt.com/c/abc", message="x")
+    assert not res.ok and "Nothing was sent" in res.message
+
+
+# ------------------------------------------------------------------- closing
+@pytest.mark.parametrize("which", ["dashboard", "window"])
+def test_closing_a_window_quits_the_app_once(controller, which):
+    from types import SimpleNamespace
+    c = controller
+    quits = []
+    c.app = SimpleNamespace(quit=lambda: quits.append(1))
+    getattr(c, which).show()
+    getattr(c, which).close()
+    c.dashboard.close()
+    _spin(50)
+    assert quits == [1]
+
+
+def test_shutdown_closes_every_window_and_the_tray_icon(controller):
+    from types import SimpleNamespace
+    c = controller
+    hidden = []
+    c._tray = SimpleNamespace(hide=lambda: hidden.append(1))
+    c.worker.join = lambda t=None: None  # never started in this test
+    c.dashboard.show()
+    c.window.show()
+    c.shutdown()
+    assert hidden == [1]
+    assert not c.dashboard.isVisible() and not c.window.isVisible()
