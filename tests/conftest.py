@@ -30,3 +30,12 @@ class FakeClock:
 @pytest.fixture
 def clock():
     return FakeClock()
+
+
+def pytest_unconfigure(config):
+    """Qt's offscreen clipboard crashes Python at exit if it still holds a QMimeData set from Python
+    (the app puts the user's clipboard back after a send), which made passing runs report failure."""
+    gui = sys.modules.get("PySide6.QtGui")
+    app = gui.QGuiApplication.instance() if gui else None
+    if app is not None and app.platformName() == "offscreen":  # never the user's real clipboard
+        app.clipboard().clear()
