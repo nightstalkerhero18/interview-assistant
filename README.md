@@ -123,13 +123,22 @@ them. Send *Send interview setup to ChatGPT* again in a new chat so ChatGPT gets
 
 ```text
 New captions since my last message:
+"""
 Sarah: Thank you. Tell me about your experience. How many years have you worked as a full-stack engineer?
+"""
+If the interviewer is waiting for an answer from me, write it in the language of their question, following my interview instructions above. If they asked several questions together, answer all of them in order. If there is no question, reply only "Noted" and remember this as background.
 
-If the interviewer is waiting for an answer from me, write it, following my interview instructions above. If they asked several questions together, answer all of them in order. If there is no question, reply only "Noted" and remember this as background.
 ```
 
 The text around the captions is short on purpose. The full rules (how to read captions, tone, length,
 formats) are in the setup message, so send **Send interview setup to ChatGPT** once in each new chat.
+
+### Interviews in two languages (for example English, then Spanish)
+
+ChatGPT answers in the language of the question, so the app needs no setting. **When the interview
+changes language, change the caption language too** (Meet's caption settings, or Live Captions → ⚙ →
+Language): captions listen for one language at a time. Keep Meet's own menus in English, because the
+app finds the captions by their English label. Try the switch once before the interview.
 
 ### Reading ChatGPT's answer
 

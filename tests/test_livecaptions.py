@@ -44,8 +44,8 @@ def test_rolling_live_caption_text_merges_into_one_paragraph(clock):
 
 def test_message_says_live_captions_have_no_speaker_names():
     q = CapturedQuestion(text="Tell me about your experience.", paragraphs=[])
-    assert build_chatgpt_question(q).splitlines()[:2] == [
-        "Recent captions (no speaker names; some lines may be my own words):", "Tell me about your experience."]
+    assert build_chatgpt_question(q).splitlines()[:3] == [
+        "Recent captions (no speaker names; some lines may be my own words):", '"""', "Tell me about your experience."]
     q.speakers = ["Sarah"]  # Meet: the captions say who is speaking
     assert "speaker names" not in build_chatgpt_question(q)
 

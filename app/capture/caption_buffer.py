@@ -326,10 +326,13 @@ MAX_NEW_CHARS = 9000  # ChatGPT turns pastes over 10,000 characters into a file 
 LEFT_OUT = "(earlier captions left out) …"
 
 
-# Words that need no answer. "yes", "no", "right" and "sure" are not here: they can be real answers.
+# Words that need no answer, in English and Spanish. "yes", "no", "right", "sure", "sí" and "claro"
+# are not here: they can be real answers.
 _FILLER_RE = re.compile(
     r"(?:(?:okay|ok|awesome|great|perfect|cool|nice|excellent|wonderful|amazing|wow|alright|all right|thanks|"
-    r"thank you|got it|i see|sounds good|makes sense|oh|ah|um|uh|hmm+|mm+|mhm+|mm ?hmm+|uh ?huh)(?: |$))+")
+    r"thank you|got it|i see|sounds good|makes sense|oh|ah|um|uh|hmm+|mm+|mhm+|mm ?hmm+|uh ?huh|"
+    r"vale|perfecto|genial|excelente|estupendo|de acuerdo|muy bien|bueno|gracias|muchas gracias|"
+    r"entiendo|entendido|ya veo|ajá|eh)(?: |$))+")
 _SENTENCE_END_RE = re.compile(r"[.?!\u3002\uff1f\uff01][\"')\]]*$")
 CONTINUED_WITHIN_S = 3.0   # speech going on this soon after the bookmark belongs to the same sentence
 MAX_REPEATED_WORDS = 30
@@ -338,7 +341,7 @@ MAX_REPEATED_WORDS = 30
 def is_filler(text: str) -> bool:
     """True for "Okay.", "Got it, thanks." and the like. "Okay?" is a question, so it is not."""
     keys = " ".join(k for k in (_WORD_CLEAN_RE.sub("", w.lower()) for w in text.split()) if k)
-    return "?" not in text and (not keys or _FILLER_RE.fullmatch(keys) is not None)
+    return "?" not in text and "¿" not in text and (not keys or _FILLER_RE.fullmatch(keys) is not None)
 
 
 def _resume_index(para: "Paragraph", start: int) -> int:

@@ -150,7 +150,8 @@ def test_chatgpt_messages():
     assert "Built payments" not in msg  # resume is only sent once, in the primer
     # The rules are in the setup, so the text around the captions stays short.
     assert "wrong words and missing punctuation" in primer and 'reply only "Noted"' in primer
-    assert len(msg) - len(q.text) < 330
+    assert len(msg) - len(q.text) < 370
+    assert "Answer in the language the interviewer is using now" in primer and '(""")' in primer
 
 
 def test_named_chat_detected_by_url():

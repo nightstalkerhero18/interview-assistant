@@ -409,6 +409,8 @@ def test_rewritten_first_words_leave_no_fragment(clock):
     ("Okay.", True), ("Awesome, thank you.", True), ("Mm-hmm. Got it.", True), ("Oh, great. Okay, cool.", True),
     ("Yes.", False), ("Right.", False), ("No.", False), ("Okay?", False), ("Okay, why?", False),
     ("Great, next topic.", False),
+    ("Vale, perfecto. Muchas gracias.", True), ("De acuerdo.", True), ("Sí.", False), ("Claro.", False),
+    ("¿Vale", False), ("Bueno, ¿por qué?", False),
 ])
 def test_is_filler(text, expected):
     from app.capture.caption_buffer import is_filler
@@ -441,3 +443,14 @@ def test_sentence_cut_by_the_bookmark(clock, first, pause, then, expected):
     clock.advance(pause)
     buf.update([B(first + then)])
     assert buf.build_new_question("chat").text == expected
+
+
+def test_interview_that_switches_to_spanish(clock):
+    buf = CaptionBuffer(clock=clock)
+    shown = [B("Great. Let's continue in Spanish.", "Sarah")]
+    buf.update(shown)
+    buf.mark_sent("chat", buf.build_new_question("chat").mark)
+    clock.advance(6)
+    shown.append(B("¿Cuál fue tu función en ese proyecto? ¿Y por qué?", "Sarah"))
+    buf.update(shown)
+    assert buf.build_new_question("chat").text == "Sarah: ¿Cuál fue tu función en ese proyecto? ¿Y por qué?"

@@ -53,6 +53,12 @@ def controller(tmp_path):
     c.engine.shutdown()
 
 
+def _lines(message):
+    """Header, caption lines, instruction (without the quotes and the empty line at the end)."""
+    assert message.count('"""') == 2 and message.endswith("\n\n")
+    return [line for line in message.splitlines() if line not in ('"""', "")]
+
+
 def _press(c):
     c._last_ask = 0
     c.ask()
@@ -68,7 +74,7 @@ def test_ctrl_enter_sends_latest_question_in_spec_format(controller):
     _press(c)
     assert len(c.chatgpt.sent) == 1
     message, conversation = c.chatgpt.sent[0]
-    assert message.splitlines()[1] == "How many years have you worked as a full-stack engineer?"
+    assert message.splitlines()[2] == "How many years have you worked as a full-stack engineer?"
     assert message.startswith("Recent captions:")
     assert "introduce" not in message
     assert conversation == "chatgpt.com/c/abc"  # bound for the session and checked on every send
@@ -112,10 +118,10 @@ def test_ctrl_enter_sends_original_captions_of_last_30_seconds(controller):
     c.buffer.update([CaptionBlock("Your? The API part? Tell me about your testing strategy.", "You")])
     _press(c)
     message = c.chatgpt.sent[0][0]
-    lines = message.splitlines()
+    lines = _lines(message)
     assert lines[0] == "Recent captions:"
     assert lines[1] == "You: Your? The API part? Tell me about your testing strategy."
-    assert lines[3].startswith("If the interviewer is waiting for an answer")
+    assert lines[2].startswith("If the interviewer is waiting for an answer")
 
 
 def test_new_words_in_window_are_not_treated_as_duplicate(controller):
@@ -141,11 +147,11 @@ def test_ctrl_enter_sends_last_three_screen_lines(controller):
                                   ("Sarah", "Tell me about your "), ("Sarah", "experience.")]
     c.buffer.update(c.worker.last_page_blocks)
     _press(c)
-    lines = c.chatgpt.sent[0][0].splitlines()
+    lines = _lines(c.chatgpt.sent[0][0])
     assert lines[0] == "Recent captions:"
     assert lines[1:3] == ["You: nice to meet you too.", "Sarah: Tell me about your experience."]
-    assert lines[4].startswith("If the interviewer is waiting for an answer")
-    assert len(lines) == 5  # header, 2 caption lines, blank line, instruction
+    assert lines[3].startswith("If the interviewer is waiting for an answer")
+    assert len(lines) == 4  # header, 2 caption lines, instruction
 
 
 def test_interview_setup_uses_english_answer_style(controller):
@@ -166,7 +172,7 @@ def test_screen_lines_estimated_without_line_positions(controller):
     c.buffer.update(c.worker.last_page_blocks)
     _press(c)
     # 16 words per 80-letter line, broken between words; the last 3 lines are 16 + 16 + 4 words
-    assert c.chatgpt.sent[0][0].splitlines()[1] == " ".join(["word"] * 36)
+    assert c.chatgpt.sent[0][0].splitlines()[2] == " ".join(["word"] * 36)
 
 
 def test_screen_lines_estimated_for_cjk_captions(controller):
@@ -176,7 +182,7 @@ def test_screen_lines_estimated_for_cjk_captions(controller):
     c.worker.last_screen_lines = None
     c.buffer.update(c.worker.last_page_blocks)
     _press(c)
-    assert c.chatgpt.sent[0][0].splitlines()[1] == "あ" * 120
+    assert c.chatgpt.sent[0][0].splitlines()[2] == "あ" * 120
 
 
 def test_ctrl_enter_sends_last_three_sentences(controller):
@@ -190,10 +196,10 @@ def test_ctrl_enter_sends_last_three_sentences(controller):
     ]
     c.buffer.update(c.worker.last_page_blocks)
     _press(c)
-    lines = c.chatgpt.sent[0][0].splitlines()
+    lines = _lines(c.chatgpt.sent[0][0])
     assert lines[0] == "Recent captions:"
     assert lines[1:3] == ["You: Nice to meet you.", "Sarah: Thank you. Tell me about your experience."]
-    assert lines[4].startswith("If the interviewer is waiting for an answer")
+    assert lines[3].startswith("If the interviewer is waiting for an answer")
 
 
 def test_ctrl_enter_sends_all_captions_on_the_meet_page(controller):
@@ -206,11 +212,11 @@ def test_ctrl_enter_sends_all_captions_on_the_meet_page(controller):
     ]
     c.buffer.update(c.worker.last_page_blocks)
     _press(c)
-    lines = c.chatgpt.sent[0][0].splitlines()
+    lines = _lines(c.chatgpt.sent[0][0])
     assert lines[0] == "Recent captions:"
     assert lines[1:4] == ["Sarah: Nice to meet you. Please introduce yourself.", "You: Hi, my name is Alex Chen.",
                           "Sarah: Tell me about your experience."]
-    assert lines[5].startswith("If the interviewer is waiting for an answer")
+    assert lines[4].startswith("If the interviewer is waiting for an answer")
 
 
 def test_page_captions_nothing_seen_yet(controller):
@@ -358,14 +364,14 @@ def test_new_interview_never_sends_the_previous_question(controller):
     _read(c, "Why did you leave your last job? Please introduce yourself.")  # same caption block grew
     _press(c)
     assert len(c.chatgpt.sent) == 2
-    assert c.chatgpt.sent[1][0].splitlines()[1] == "Sarah: Please introduce yourself."
+    assert c.chatgpt.sent[1][0].splitlines()[2] == "Sarah: Please introduce yourself."
     assert [p.text for p in c.buffer.all_paragraphs()] == ["Please introduce yourself."]
 
 
 # ------------------------------------------------- everything new since the last send
 def _message(c, i=-1):
-    head, _, rest = c.chatgpt.sent[i][0].partition("\n")
-    return head, rest.split("\n\n")[0]
+    head, captions, _ = c.chatgpt.sent[i][0].split('"""')
+    return head.strip(), captions.strip()
 
 
 def test_ctrl_enter_sends_everything_new_since_the_last_send(controller):

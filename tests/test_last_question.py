@@ -44,14 +44,11 @@ def test_build_question_last_sentence_only(clock):
     assert q.text == "Since when have you been working as an AI engineer?"
     assert q.context == "" and REAL_STYLE_EN[:20] in q.full_text
     msg = build_chatgpt_question(q)
-    assert msg.splitlines() == [
-        "Recent captions:",
-        "Since when have you been working as an AI engineer?",
-        "",
-        "If the interviewer is waiting for an answer from me, write it, following my interview instructions "
-        "above. If they asked several questions together, answer all of them in order. If there is no "
-        'question, reply only "Noted" and remember this as background.',
-    ]
+    assert msg == (
+        'Recent captions:\n"""\nSince when have you been working as an AI engineer?\n"""\n'
+        "If the interviewer is waiting for an answer from me, write it in the language of their question, "
+        "following my interview instructions above. If they asked several questions together, answer all of "
+        'them in order. If there is no question, reply only "Noted" and remember this as background.\n\n')
 
 
 def test_paragraph_mode_unchanged(clock):
