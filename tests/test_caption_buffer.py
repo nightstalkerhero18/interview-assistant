@@ -1,3 +1,5 @@
+import pytest
+
 from app.capture.caption_buffer import CaptionBlock as B
 from app.capture.caption_buffer import CaptionBuffer, merge_words
 
@@ -272,3 +274,20 @@ def test_last_sentences_question_limits_one_long_sentence():
     from app.capture.caption_buffer import last_sentences_question
     q = last_sentences_question([B("x" * 2000, "X")], 3, max_chars=100)
     assert len(q.text) == 100 and q.text.startswith("…")
+
+
+# --------------------------------------------- captions left over from the previous interview
+@pytest.mark.parametrize("old, new, expected", [
+    ([("A", "one"), ("B", "two")], [("A", "one"), ("B", "two")], []),
+    ([("A", "one"), ("B", "two")], [("B", "two"), ("A", "three")], [("A", "three")]),           # scrolled
+    ([(None, "we use react and node here")], [(None, "react and node here so tell me more")],
+     [(None, "so tell me more")]),                                                              # rolling block
+    ([(None, "tell me about your last projet")], [(None, "tell me about your last project. Thanks.")],
+     [(None, "project. Thanks.")]),                                                             # last word revised
+    ([("A", "one two three four")], [("B", "hello there")], [("B", "hello there")]),            # unrelated
+    ([("A", "okay"), ("B", "two")], [("C", "new"), ("A", "okay")], [("C", "new"), ("A", "okay")]),  # said again
+    ([], [("A", "one")], [("A", "one")]),
+])
+def test_drop_seen_captions(old, new, expected):
+    from app.capture.caption_buffer import drop_seen_captions
+    assert drop_seen_captions(old, new) == expected

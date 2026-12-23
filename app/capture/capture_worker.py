@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from app.capture.base import CaptionSource, CaptureResult, CaptureUnavailable
-from app.capture.caption_buffer import CaptionBuffer
+from app.capture.caption_buffer import CaptionBlock, CaptionBuffer, drop_seen_captions
 from app.capture.chrome_detector import describe_window, is_window_alive, pick_window
 from app.config.settings import Settings
 from app.utils.performance import PerfTracker
@@ -67,6 +67,10 @@ class CaptureWorker(threading.Thread):
         self.last_page_blocks: list = []
         # The same captions as on-screen lines [(speaker, text)], or None when the source cannot tell.
         self.last_screen_lines: list | None = None
+        # forget_captions(): text of the previous interview that is still on screen is skipped.
+        self._data_lock = threading.Lock()
+        self._on_screen: tuple[list, list] = ([], [])        # last read, unfiltered: (blocks, lines)
+        self._old_captions: tuple[list, list] | None = None  # what was on screen when told to forget
 
     # ---------------------------------------------------------- control API
     def stop(self) -> None:
@@ -79,6 +83,14 @@ class CaptureWorker(threading.Thread):
     @property
     def paused(self) -> bool:
         return self._paused.is_set()
+
+    def forget_captions(self) -> None:
+        """New interview: drop every caption so far, including the ones still shown on screen."""
+        with self._data_lock:
+            self._old_captions = self._on_screen
+            self.last_page_blocks = []
+            self.last_screen_lines = None
+            self.buffer.clear()
 
     def reconfigure(self, settings: Settings) -> None:
         """Apply new settings (window, mode, interval...) from the GUI thread."""
@@ -187,21 +199,43 @@ class CaptureWorker(threading.Thread):
         self.perf.record(PerfTracker.CAPTURE, res.capture_ms)
         if res.ocr_ms is not None:
             self.perf.record(PerfTracker.OCR, res.ocr_ms)
-        if res.blocks:
-            self.last_page_blocks = list(res.blocks)
-            self.last_screen_lines = res.screen_lines
-            self._last_text_at = time.monotonic()
-            if self.buffer.update(res.blocks):
+        with self._data_lock:
+            blocks, lines = self._new_captions(res)
+            if blocks:
+                self.last_page_blocks = blocks
+                self.last_screen_lines = lines
+                self._last_text_at = time.monotonic()
+                changed = self.buffer.update(blocks)
+            else:
+                changed = self.buffer.tick()
+        if changed:
+            if blocks:
                 self._update_known_speakers()
-                self._on_buffer_changed()
-        elif self.buffer.tick():
             self._on_buffer_changed()
-        if res.blocks:
+        if blocks:
             self._emit("receiving", res.message)
         elif res.source_ok:
             self._emit("monitoring", res.message)
         else:
             self._emit("searching", res.message)
+
+    def _new_captions(self, res: CaptureResult) -> tuple[list, list | None]:
+        """Blocks and screen lines of a read, without text left over from the previous interview."""
+        blocks, lines = list(res.blocks), res.screen_lines
+        if not blocks:
+            return [], None
+        shown = [(b.speaker, b.text) for b in blocks]
+        self._on_screen = (shown, list(lines or []))
+        if self._old_captions is None:
+            return blocks, lines
+        old_blocks, old_lines = self._old_captions
+        fresh = drop_seen_captions(old_blocks, shown)
+        if fresh == shown:
+            self._old_captions = None  # the old text is gone from the screen
+            return blocks, lines
+        if lines:
+            lines = [ln for ln in drop_seen_captions(old_lines, lines) if ln[1].strip()] or None
+        return [CaptionBlock(text, speaker) for speaker, text in fresh], lines
 
     def _maybe_auto_fallback(self, res: CaptureResult) -> None:
         if self._simulate or self.settings.capture_mode != "auto":

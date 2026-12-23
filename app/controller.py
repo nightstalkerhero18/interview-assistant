@@ -530,6 +530,9 @@ class AppController(QObject):
 
     def _send_to_chatgpt(self, text: str, sent_text: str = "") -> bool:
         """Start a paste into ChatGPT on a worker thread. Returns False if nothing was started."""
+        if self.target_override == "api":  # every ChatGPT paste goes through here
+            self._status("Test mode: nothing is pasted into ChatGPT.")
+            return False
         if self._chatgpt_busy:
             return False
         try:
@@ -598,9 +601,10 @@ class AppController(QObject):
         if self._last_question is None:
             self.ask()
             return
-        if self.settings.answer_target in ("chatgpt", "both"):
+        target = self.target_override or self.settings.answer_target
+        if target in ("chatgpt", "both"):
             self._send_to_chatgpt(self._chatgpt_message(self._last_question), sent_text=self._last_question.text)
-        if self.settings.answer_target in ("api", "both"):
+        if target in ("api", "both"):
             self._submit(self._last_question, time.perf_counter())
 
     def _submit(self, q: CapturedQuestion, pressed_at: float) -> None:
@@ -891,12 +895,14 @@ class AppController(QObject):
         dlg.raise_()
 
     def start_new_interview(self) -> None:
-        self.buffer.clear()
+        self.worker.forget_captions()  # also clears the buffer
+        self._last_question = None     # Ctrl+Shift+R must not resend the previous interview's question
         self.dupes.reset()
         self.transcript = InterviewTranscript()
         self._transcript_saved_version = self.buffer.version
         self.dashboard.set_caption("")
         self.dashboard.set_question("")
+        self.window.set_question("—")
         self._status("Ready for a new interview — captions cleared.")
         log.info("New interview started")
 

@@ -263,6 +263,47 @@ def merge_words(old: list[str], new: list[str], head_tolerance: int = 3,
     return list(old[:prefix_len]) + list(new)
 
 
+def _drop_seen_words(old: str, new: str) -> str:
+    """``new`` without its leading words that continue to (nearly) the end of ``old``.
+
+    Covers a caption that grew ("old" -> "old new") and one whose start scrolled away. Up to 3
+    last words of ``old`` may differ, because captions revise their latest words.
+    """
+    words = tokenize(new)
+    ok, nk = _keys(tokenize(old)), _keys(words)
+    need = min(3, len(ok))
+    best = 0
+    for i in range(len(ok)):
+        n = 0
+        while i + n < len(ok) and n < len(nk) and ok[i + n] == nk[n]:
+            n += 1
+        if n > best and n >= need and i + n >= len(ok) - 3:
+            best = n
+    return join_tokens(words[best:]) if best else new
+
+
+def drop_seen_captions(old: Sequence[tuple[str | None, str]],
+                       new: Sequence[tuple[str | None, str]]) -> list[tuple[str | None, str]]:
+    """The (speaker, text) entries of ``new`` that were not already on screen in ``old``.
+
+    Entries are caption blocks or caption lines, oldest first. Only a leading run is dropped, so
+    something said again later is kept.
+    """
+    if not old or not new:
+        return list(new)
+    best = 0
+    for i in range(len(old)):
+        n = 0
+        while i + n < len(old) and n < len(new) and tuple(old[i + n]) == tuple(new[n]):
+            n += 1
+        best = max(best, n)
+    rest = list(new[best:])
+    if rest and _same_speaker(old[-1][0], rest[0][0]):  # the newest old entry kept growing
+        text = _drop_seen_words(old[-1][1], rest[0][1])
+        rest = ([(rest[0][0], text)] if text else []) + rest[1:]
+    return rest
+
+
 class CaptionBuffer:
     """Thread-safe rolling buffer of caption paragraphs."""
 

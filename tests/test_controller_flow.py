@@ -302,3 +302,59 @@ def test_shutdown_closes_every_window_and_the_tray_icon(controller):
     c.shutdown()
     assert hidden == [1]
     assert not c.dashboard.isVisible() and not c.window.isVisible()
+
+
+# ----------------------------------------------------------------- test mode
+def test_test_mode_never_pastes_into_chatgpt(tmp_path):
+    from app.controller import AppController
+    app = QApplication.instance() or QApplication([])
+    store = SettingsStore(tmp_path / "settings.json")
+    s = store.load()
+    s.caption_min_wait_ms = s.caption_settle_ms = 0
+    s.confirm_conversation = False
+    s.captions_folder = str(tmp_path / "caps")
+    store.save(s)
+    c = AppController(app, store, simulate=True, fake_ai=True)
+    c.chatgpt = FakeBridge()
+    try:
+        c.buffer.update([CaptionBlock("What is a closure?", "Sarah")])
+        _press(c)
+        first = c.engine.current_id
+        c.regenerate()                   # Ctrl+Shift+R: a new fake answer, no paste
+        assert c.engine.current_id != first
+        c.prime_chatgpt()                # "Send interview setup to ChatGPT"
+        assert "Test mode" in c.dashboard.send_label.text()
+        c._last_ask = 0
+        c.send_question_to_chatgpt()     # Ctrl+Shift+Enter
+        _spin()
+        assert c.chatgpt.sent == []
+    finally:
+        c.engine.shutdown()
+
+
+# ------------------------------------------------------------- new interview
+def _read(c, text, speaker="Sarah"):
+    from app.capture.base import CaptureResult
+    c.worker._handle_result(CaptureResult(blocks=[CaptionBlock(text, speaker)], screen_lines=[(speaker, text)],
+                                          source_ok=True, captions_visible=True))
+
+
+def test_new_interview_never_sends_the_previous_question(controller):
+    c = controller
+    c.dupes.min_interval_s = 0
+    _read(c, "Why did you leave your last job?")
+    _press(c)
+    assert len(c.chatgpt.sent) == 1
+    c.start_new_interview()
+    _read(c, "Why did you leave your last job?")  # still on screen
+    _press(c)
+    c._last_ask = 0
+    c.regenerate()                                # Ctrl+Shift+R
+    _spin()
+    assert len(c.chatgpt.sent) == 1
+    assert "No captions captured yet" in c.dashboard.error_label.text()
+    _read(c, "Why did you leave your last job? Please introduce yourself.")  # same caption block grew
+    _press(c)
+    assert len(c.chatgpt.sent) == 2
+    assert c.chatgpt.sent[1][0].splitlines()[1] == "Sarah: Please introduce yourself."
+    assert [p.text for p in c.buffer.all_paragraphs()] == ["Please introduce yourself."]
