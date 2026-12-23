@@ -361,3 +361,83 @@ def test_new_sentence_starting_like_an_old_short_one_is_kept(clock):
     buf.update(shown)
     buf.update(shown + [B("Yes, I did use Kafka there.", "Jane")])
     assert buf.paragraphs()[-1].text == "Yes, I did use Kafka there."
+
+
+# ------------------------------------------------------- blocks in screen order
+def test_short_follow_up_is_kept_although_an_earlier_sentence_contains_it(clock):
+    buf = CaptionBuffer(clock=clock)
+    shown = [B("That is why we moved to Kafka.", "Jane"), B("Yes.", "You"), B("Why?", "Jane")]
+    for n in (1, 2, 3, 3):
+        buf.update(shown[:n])
+        clock.advance(1)
+    assert [p.text for p in buf.paragraphs()] == ["That is why we moved to Kafka.", "Yes.", "Why?"]
+    buf.update(shown[1:])  # scrolled: nothing is repeated
+    assert len(buf.paragraphs()) == 3
+
+
+def test_same_question_asked_again_is_kept(clock):
+    buf = CaptionBuffer(clock=clock)
+    ask = "Can you explain that in more detail?"
+    shown = [B(ask, "Jane"), B("We used a queue.", "You"), B(ask, "Jane")]
+    buf.update(shown[:2])
+    buf.update(shown)
+    buf.update(shown)
+    assert [p.text for p in buf.paragraphs()] == [ask, "We used a queue.", ask]
+
+
+def test_short_question_after_captions_were_cleared(clock):
+    buf = CaptionBuffer(clock=clock)
+    talk = B("That is why we moved to Kafka last year.", "Jane")
+    buf.update([talk])
+    clock.advance(6)
+    buf.tick()              # Meet cleared the captions
+    buf.update([B("Why?", "Jane")])
+    assert [p.text for p in buf.paragraphs()] == [talk.text, "Why?"]
+
+
+def test_rewritten_first_words_leave_no_fragment(clock):
+    buf = CaptionBuffer(clock=clock)
+    first = B("Hello there.", "You")
+    for text in ["Water", "What are", "What are your strengths?"]:
+        buf.update([first, B(text, "Jane")])
+        clock.advance(0.4)
+    assert [p.text for p in buf.paragraphs()] == ["Hello there.", "What are your strengths?"]
+
+
+# ------------------------------------------------------- fillers and cut sentences
+@pytest.mark.parametrize("text, expected", [
+    ("Okay.", True), ("Awesome, thank you.", True), ("Mm-hmm. Got it.", True), ("Oh, great. Okay, cool.", True),
+    ("Yes.", False), ("Right.", False), ("No.", False), ("Okay?", False), ("Okay, why?", False),
+    ("Great, next topic.", False),
+])
+def test_is_filler(text, expected):
+    from app.capture.caption_buffer import is_filler
+    assert is_filler(text) is expected
+
+
+def test_fillers_wait_for_the_next_message(clock):
+    buf = CaptionBuffer(clock=clock)
+    shown = [B("What is a closure?", "Jane")]
+    buf.update(shown)
+    buf.mark_sent("chat", buf.build_new_question("chat").mark)
+    shown.append(B("Okay, awesome.", "Jane"))
+    buf.update(shown)
+    assert buf.build_new_question("chat") is None
+    shown += [B("Thanks.", "You"), B("How does it scale?", "Jane")]
+    buf.update(shown)
+    assert buf.build_new_question("chat").text == "Jane: Okay, awesome.\nYou: Thanks.\nJane: How does it scale?"
+
+
+@pytest.mark.parametrize("first, pause, then, expected", [
+    ("We build apps. What was your role in", 2, " developing those services?",
+     "What was your role in developing those services?"),               # cut in the middle: whole sentence
+    ("We build apps. What was your role?", 2, " Take your time.", "Take your time."),       # it was finished
+    ("We build apps. What was your role", 8, " I led the team.", "I led the team."),         # long pause
+])
+def test_sentence_cut_by_the_bookmark(clock, first, pause, then, expected):
+    buf = CaptionBuffer(clock=clock)
+    buf.update([B(first)])
+    buf.mark_sent("chat", buf.build_new_question("chat").mark)
+    clock.advance(pause)
+    buf.update([B(first + then)])
+    assert buf.build_new_question("chat").text == expected

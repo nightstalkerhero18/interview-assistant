@@ -326,6 +326,39 @@ MAX_NEW_CHARS = 9000  # ChatGPT turns pastes over 10,000 characters into a file 
 LEFT_OUT = "(earlier captions left out) …"
 
 
+# Words that need no answer. "yes", "no", "right" and "sure" are not here: they can be real answers.
+_FILLER_RE = re.compile(
+    r"(?:(?:okay|ok|awesome|great|perfect|cool|nice|excellent|wonderful|amazing|wow|alright|all right|thanks|"
+    r"thank you|got it|i see|sounds good|makes sense|oh|ah|um|uh|hmm+|mm+|mhm+|mm ?hmm+|uh ?huh)(?: |$))+")
+_SENTENCE_END_RE = re.compile(r"[.?!\u3002\uff1f\uff01][\"')\]]*$")
+CONTINUED_WITHIN_S = 3.0   # speech going on this soon after the bookmark belongs to the same sentence
+MAX_REPEATED_WORDS = 30
+
+
+def is_filler(text: str) -> bool:
+    """True for "Okay.", "Got it, thanks." and the like. "Okay?" is a question, so it is not."""
+    keys = " ".join(k for k in (_WORD_CLEAN_RE.sub("", w.lower()) for w in text.split()) if k)
+    return "?" not in text and (not keys or _FILLER_RE.fullmatch(keys) is not None)
+
+
+def _resume_index(para: "Paragraph", start: int) -> int:
+    """Where to start when ``para.words[:start]`` were sent: normally ``start``, but the beginning of the
+    sentence if the bookmark is in the middle of it and the speaker simply went on."""
+    words = para.words
+    if not 0 < start < len(words) or _SENTENCE_END_RE.search(words[start - 1]):
+        return start
+    before = [t for t, n in para.marks if n <= start]
+    after = [t for t, n in para.marks if n > start]
+    if not before or not after or after[-1] < before[-1]:
+        return start
+    if min(t for t in after if t >= before[-1]) - before[-1] > CONTINUED_WITHIN_S:
+        return start
+    first = start
+    while first > 0 and start - first < MAX_REPEATED_WORDS and not _SENTENCE_END_RE.search(words[first - 1]):
+        first -= 1
+    return first
+
+
 def _sent_word_count(sent: Sequence[str], words: Sequence[str]) -> int:
     """How many of ``words`` were already sent, when ``sent`` is an earlier version of them.
 
@@ -371,6 +404,7 @@ class CaptionBuffer:
         self._next_id = 1
         # Bookmarks: destination (ChatGPT conversation) -> {paragraph id: its words when last sent}
         self._marks: dict[str, dict[int, list[str]]] = {}
+        self._visible: list[int] = []    # paragraph ids of the last snapshot, top to bottom
         self.version = 0                 # increments on every content change
         self.last_text_time: float | None = None
         self.last_content_change: float = 0.0   # clock time of the last caption text change
@@ -380,38 +414,65 @@ class CaptionBuffer:
         """Apply one snapshot. Returns True if the buffer content changed."""
         now = self._clock() if now is None else now
         changed = False
+        blocks = list(blocks)
         with self._lock:
+            visible: list[int] = []
+            above: Paragraph | None = None  # paragraph of the block above, if it was already known
             for block in blocks:
                 words = tokenize(block.text)
                 if not words:
                     continue
                 speaker = normalize_text(block.speaker) if block.speaker else None
                 self.last_text_time = now
-                if self._apply_block(speaker or None, words, now):
+                known = self._next_id
+                block_changed, para = self._apply_block(speaker or None, words, now, above, len(blocks))
+                if block_changed:
                     changed = True
                     self.last_content_change = now
+                visible.append(para.id)
+                if para.id < known:
+                    above = para
+            self._visible = visible
             if self._finalize_stale(now):
                 changed = True
             if changed:
                 self.version += 1
         return changed
 
-    def _apply_block(self, speaker: str | None, words: list[str], now: float) -> bool:
-        candidates = list(self._paras)[-self._lookback:]
-        # newest first: the most recent paragraph is the most likely match
-        for para in reversed(candidates):
+    def _apply_block(self, speaker: str | None, words: list[str], now: float, above: Paragraph | None = None,
+                     shown: int = 1) -> tuple[bool, Paragraph]:
+        """Match one block to its paragraph, or start a new one. Returns (changed, paragraph).
+
+        Blocks come in screen order, so a block belongs to a paragraph after ``above``. That is how a
+        short "Why?" is told apart from an earlier sentence that contains "why".
+        """
+        recent = list(self._paras)[-max(self._lookback, shown + 1):]
+        if above is not None:
+            candidates = [p for p in recent if p.id > above.id]
+        else:  # top block: what was on screen before, else the most recent paragraph
+            on_screen = [p for p in recent if p.id in self._visible]
+            candidates = on_screen + [p for p in reversed(recent) if p.id not in self._visible]
+        # After an empty screen a few words are new speech, even if an older sentence contains them.
+        fresh = not self._visible and len(words) < 5
+
+        def is_inside(para: Paragraph) -> bool:
+            return f" {' '.join(_keys(words))} " in f" {' '.join(_keys(para.words))} "
+
+        for para in candidates:
             if not _same_speaker(para.speaker, speaker):
+                continue
+            if fresh and len(words) < len(para.words) and is_inside(para):
                 continue
             merged = merge_words(para.words, words, allow_revision=not para.finalized)
             if merged is None:
                 continue
             if _keys(merged) == _keys(para.words) and merged == para.words:
-                return False  # unchanged block still on screen
+                return False, para  # unchanged block still on screen
             if _keys(merged) == _keys(para.words):
                 para.words = merged  # punctuation/casing refinement only
                 para.updated = now
                 para.marks.append((now, len(merged)))
-                return True
+                return True, para
             # An older paragraph is updated in place (Meet corrects blocks that are still on screen).
             # A fragment of a few words proves nothing: "Yes." is not the start of a later "Yes, I
             # did", and the whole talk that followed such a fragment used to be ignored.
@@ -427,12 +488,21 @@ class CaptionBuffer:
                 para.finalized = False  # speaker resumed after a pause
             if para.speaker is None and speaker:
                 para.speaker = speaker
-            return True
-        # Exact duplicate of a recent paragraph from another (unknown) source -> ignore
-        nk = " ".join(_keys(words))
+            return True, para
+        # Same place on screen, but the first few words were rewritten completely
+        if above is not None or shown == len(self._visible) == 1:
+            para = next((p for p in recent if p.id in self._visible and (above is None or p.id > above.id)), None)
+            if (para is not None and not para.finalized and len(para.words) <= 5
+                    and _same_speaker(para.speaker, speaker)):
+                para.words = words
+                para.updated = now
+                para.marks.append((now, len(words)))
+                para.revisions += 1
+                return True, para
+        # Part of a paragraph that could not be merged with it -> nothing new
         for para in candidates:
-            if nk and nk in " ".join(_keys(para.words)):
-                return False
+            if not fresh and _same_speaker(para.speaker, speaker) and is_inside(para):
+                return False, para
         # Genuinely new paragraph: everything before it is complete
         for para in self._paras:
             para.finalized = True
@@ -441,7 +511,7 @@ class CaptionBuffer:
             self._archive.append(Paragraph(old.id, old.speaker, list(old.words), old.started, old.updated, True))
         self._paras.append(Paragraph(self._next_id, speaker, words, now, now, marks=[(now, len(words))]))
         self._next_id += 1
-        return True
+        return True, self._paras[-1]
 
     def _latest_for(self, speaker: str | None) -> Paragraph | None:
         for para in reversed(self._paras):
@@ -461,6 +531,7 @@ class CaptionBuffer:
         """Finalize paragraphs after silence (call when no captions are visible)."""
         now = self._clock() if now is None else now
         with self._lock:
+            self._visible = []
             changed = self._finalize_stale(now)
             if changed:
                 self.version += 1
@@ -472,6 +543,7 @@ class CaptionBuffer:
             self._paras.clear()
             self._archive.clear()
             self._marks.clear()
+            self._visible = []
             self.version += 1
 
     def all_paragraphs(self) -> list[Paragraph]:
@@ -491,21 +563,27 @@ class CaptionBuffer:
             self._marks[destination] = mark
 
     def build_new_question(self, destination: str, max_chars: int = MAX_NEW_CHARS) -> CapturedQuestion | None:
-        """Everything said since the last send to ``destination`` (everything so far, the first time)."""
+        """Everything said since the last send to ``destination`` (everything so far, the first time).
+
+        None if there is nothing new, or only "okay", "great" and the like.
+        """
         with self._lock:
             paras = self.all_paragraphs()
             sent = self._marks.get(destination)
         rows: list[tuple[str | None, str]] = []
+        only_filler = True
         for p in paras:
             old = (sent or {}).get(p.id)
-            text = join_tokens(p.words[_sent_word_count(old, p.words):] if old else p.words)
-            if not text:
+            start = _sent_word_count(old, p.words) if old else 0
+            if start >= len(p.words):
                 continue
+            only_filler = only_filler and is_filler(join_tokens(p.words[start:]))
+            text = join_tokens(p.words[_resume_index(p, start):])
             if rows and rows[-1][0] == p.speaker:
                 rows[-1] = (p.speaker, f"{rows[-1][1]} {text}")
             else:
                 rows.append((p.speaker, text))
-        if not rows:
+        if only_filler:  # the bookmark stays, so these words are part of the next message
             return None
         text = "\n".join(f"{speaker}: {t}" if speaker else t for speaker, t in rows)
         if len(text) > max_chars:  # keep the newest part, from a whole word

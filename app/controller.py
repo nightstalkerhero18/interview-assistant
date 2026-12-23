@@ -441,8 +441,9 @@ class AppController(QObject):
         if s.send_mode == "new_captions":
             q = self.buffer.build_new_question(self._destination(target))
             if q is None and self.buffer.paragraphs():
-                self._status("Nothing new since the last send. Ctrl+Shift+R sends the last message again.")
-                self._note("Not sent: nothing new since the last send.", target)
+                hint = " Ctrl+Shift+R sends the last message again." if self._last_question else ""
+                self._status("Nothing new to send yet (only words like \"okay\" at most)." + hint)
+                self._note("Not sent: nothing new, or only words like okay.", target)
                 return None
         elif s.send_mode == "screen_lines":
             from app.capture.screen_lines import estimate_lines, screen_lines_question

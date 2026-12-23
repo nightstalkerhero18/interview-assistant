@@ -79,6 +79,9 @@ them. Send *Send interview setup to ChatGPT* again in a new chat so ChatGPT gets
    whole interview so far. A message holds at most 9,000 characters (about 10 minutes of speech),
    because ChatGPT turns longer pastes into file attachments; if there is more, the oldest part is
    left out. During a very long explanation, press Ctrl+Enter now and then to send all of it.
+   If only words like "okay", "great" or "got it" are new, nothing is sent; they go into the next
+   message. If you press while someone is in the middle of a sentence and they go on within 3 s, the
+   next message repeats that sentence from its start.
 
    Other modes:
    * *Last caption lines on screen* (Settings → Captions → *Ctrl+Enter sends*, 1–10 lines). These are the lines as Meet shows them, wrapped at
