@@ -42,15 +42,11 @@ def test_rolling_live_caption_text_merges_into_one_paragraph(clock):
     assert [p.text for p in buf.paragraphs()] == ["Please introduce yourself. Tell me about your experience. How many years?"]
 
 
-def test_messages_name_live_captions_as_the_source():
+def test_message_says_live_captions_have_no_speaker_names():
     q = CapturedQuestion(text="Tell me about your experience.", paragraphs=[])
-    page = build_chatgpt_question(q, page_captions=True, live_captions=True)
-    assert page.startswith("Captions currently shown in Windows Live Captions")
-    assert "no speaker names" in page and "Google Meet" not in page
-    recent = build_chatgpt_question(q, recent_seconds=30, live_captions=True)
-    assert recent.startswith("Captions from the last 30 seconds in Windows Live Captions")
-    latest = build_chatgpt_question(q, live_captions=True)
-    assert latest.startswith("Interviewer's latest question (Windows Live Captions")
+    assert build_chatgpt_question(q, live_captions=True).splitlines()[:2] == [
+        "Recent captions (no speaker names; some lines may be my own words):", "Tell me about your experience."]
+    assert "speaker names" not in build_chatgpt_question(q)
 
 
 def test_worker_reads_live_captions_without_a_meet_window():
@@ -87,9 +83,7 @@ def test_screen_lines_read_once_per_text_change():
     assert len(calls) == 2 and res.screen_lines[-1] == (None, "Tell me about your experience.")
     from app.capture.screen_lines import screen_lines_question
     q = screen_lines_question(res.screen_lines, 1)
-    assert build_chatgpt_question(q, screen_lines=1, live_captions=True).splitlines()[:2] == [
-        "The last 1 caption lines on screen (Windows Live Captions (on-device speech recognition of the "
-        "meeting audio; may contain transcription errors; no speaker names)):", "Tell me about your experience."]
+    assert q.text == "Tell me about your experience."
 
 
 def test_screen_lines_failure_falls_back_to_none():

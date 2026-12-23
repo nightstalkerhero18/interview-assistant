@@ -100,23 +100,27 @@ class PromptCache:
 
 
 # ---------------------------------------------------------------- ChatGPT app
-CHATGPT_QUESTION_HEADER = ("Interviewer's latest question (live Google Meet captions; "
-                           "may contain transcription errors):")
-# Last line of every Ctrl+Enter message. The detailed rules (tone, length per question type, coding
-# and system design formats) are in the answer style given earlier in the chat (by "Send interview
-# setup" or by hand in a chat prepared earlier); this line points back to them instead of overriding them.
+# Every Ctrl+Enter message is: header, captions, blank line, instruction. Both texts are short on
+# purpose, so the captions are most of the message. The detailed rules are given once, in the setup.
+CAPTIONS_HEADER = "Recent captions:"
+LIVE_CAPTIONS_HEADER = "Recent captions (no speaker names; some lines may be my own words):"
 CHATGPT_QUESTION_INSTRUCTION = (
-    "Answer the interviewer's latest question now, following the interview instructions I gave earlier "
-    "in this chat (tone, structure, the length for this type of question, and the coding or system "
-    "design format when it applies). Start with the answer itself, ready to read aloud, and use only "
-    "my real experience from my resume. If the captions also include questions I already answered "
-    "above, answer only the newest one.")
+    "If there is a question for me, answer the newest one, following my interview instructions above. "
+    'If not, reply only "Noted" and remember this as background.')
+
+# Part of the one-time setup message.
+CAPTION_RULES = """- I will paste live captions as the interview goes on. They come from speech recognition, so expect wrong words and missing punctuation, and work out what was meant.
+- Some lines may be my own words. Never treat those as the interviewer's question.
+- If there is a question for me, write the answer I should say. Start with the answer itself, ready to read aloud.
+- If there are several questions, answer the newest. Skip any you already answered, unless it is asked again.
+- If there is no question for me, reply only "Noted" and use the captions as background for later answers.
+- Use only my real experience from my resume."""
 
 
 def build_chatgpt_primer(ctx: InterviewContext, answer_style: str) -> str:
     """One-time setup message for the interview conversation: answer style + resume/JD."""
-    parts = ["I am in a live job interview (software engineering role). I will paste the interviewer's "
-             "latest question from live captions. For each one, write the answer I should say.",
+    parts = ["I am in a live job interview (software engineering role). Help me answer the interviewer.",
+             "## How this chat works\n" + CAPTION_RULES,
              "## Answer style\n" + answer_style.strip()]
     profile = [f"{label}: {value}" for label, value in (("Company", ctx.company), ("Industry", ctx.industry),
                                                         ("Required tech stack", ctx.tech_stack)) if value]
@@ -132,41 +136,7 @@ def build_chatgpt_primer(ctx: InterviewContext, answer_style: str) -> str:
     return "\n\n".join(parts)
 
 
-LIVE_CAPTIONS_NOTE = ("Windows Live Captions (on-device speech recognition of the meeting audio; "
-                      "may contain transcription errors; no speaker names)")
-
-
-def build_chatgpt_question(question: CapturedQuestion, self_names: tuple[str, ...] = ("You",),
-                           recent_seconds: int | None = None, page_captions: bool = False,
-                           live_captions: bool = False, last_sentences: int = 0,
-                           screen_lines: int = 0) -> str:
-    """Per-question message in the agreed format.
-
-    ``page_captions``: everything in Meet's caption area; ``recent_seconds``: captions of that window;
-    ``last_sentences``: only the last N caption sentences; ``screen_lines``: the last N caption
-    lines as shown on screen.
-    """
-    if screen_lines:
-        source = LIVE_CAPTIONS_NOTE if live_captions else "Google Meet live captions; may contain transcription errors"
-        header = f"The last {screen_lines} caption lines on screen ({source}):"
-        return f"{header}\n{question.text}\n{CHATGPT_QUESTION_INSTRUCTION}"
-    if last_sentences:
-        source = LIVE_CAPTIONS_NOTE if live_captions else "Google Meet live captions; may contain transcription errors"
-        header = f"The last {last_sentences} caption sentences ({source}):"
-        return f"{header}\n{question.text}\n{CHATGPT_QUESTION_INSTRUCTION}"
-    if live_captions:
-        what = (f"Captions from the last {recent_seconds} seconds" if recent_seconds
-                else "Captions currently shown")
-        if page_captions or recent_seconds:
-            return f"{what} in {LIVE_CAPTIONS_NOTE}:\n{question.text}\n{CHATGPT_QUESTION_INSTRUCTION}"
-        return (f"Interviewer's latest question ({LIVE_CAPTIONS_NOTE}):\n{question.text}\n"
-                f"{CHATGPT_QUESTION_INSTRUCTION}")
-    if page_captions:
-        header = ("All captions currently shown on the Google Meet page "
-                  "(live captions; may contain transcription errors):")
-        return f"{header}\n{question.text}\n{CHATGPT_QUESTION_INSTRUCTION}"
-    if recent_seconds:
-        header = (f"Original Google Meet captions from the last {recent_seconds} seconds "
-                  "(live captions; may contain transcription errors):")
-        return f"{header}\n{question.text}\n{CHATGPT_QUESTION_INSTRUCTION}"
-    return f"{CHATGPT_QUESTION_HEADER}\n{question.text}\n{CHATGPT_QUESTION_INSTRUCTION}"
+def build_chatgpt_question(question: CapturedQuestion, live_captions: bool = False) -> str:
+    """The message for one Ctrl+Enter. ``live_captions``: from Windows Live Captions (no speaker names)."""
+    header = LIVE_CAPTIONS_HEADER if live_captions else CAPTIONS_HEADER
+    return f"{header}\n{question.text}\n\n{CHATGPT_QUESTION_INSTRUCTION}"

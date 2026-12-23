@@ -469,16 +469,7 @@ class AppController(QObject):
         return self._chatgpt_question_text(q)
 
     def _chatgpt_question_text(self, q: CapturedQuestion) -> str:
-        s = self.settings
-        live = s.capture_mode == "livecaptions"
-        if s.send_mode == "screen_lines":
-            return build_chatgpt_question(q, screen_lines=s.screen_line_count, live_captions=live)
-        if s.send_mode == "last_sentences":
-            return build_chatgpt_question(q, last_sentences=s.last_sentence_count, live_captions=live)
-        if s.send_mode == "page_captions":
-            return build_chatgpt_question(q, page_captions=True, live_captions=live)
-        seconds = s.recent_caption_seconds if s.send_mode == "recent_captions" else None
-        return build_chatgpt_question(q, recent_seconds=seconds, live_captions=live)
+        return build_chatgpt_question(q, live_captions=self.settings.capture_mode == "livecaptions")
 
     def prime_chatgpt(self) -> None:
         """Paste the one-time setup (answer style, resume, job description) into ChatGPT."""

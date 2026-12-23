@@ -45,13 +45,11 @@ def test_build_question_last_sentence_only(clock):
     assert q.context == "" and REAL_STYLE_EN[:20] in q.full_text
     msg = build_chatgpt_question(q)
     assert msg.splitlines() == [
-        "Interviewer's latest question (live Google Meet captions; may contain transcription errors):",
+        "Recent captions:",
         "Since when have you been working as an AI engineer?",
-        "Answer the interviewer's latest question now, following the interview instructions I gave earlier "
-        "in this chat (tone, structure, the length for this type of question, and the coding or system "
-        "design format when it applies). Start with the answer itself, ready to read aloud, and use only "
-        "my real experience from my resume. If the captions also include questions I already answered "
-        "above, answer only the newest one.",
+        "",
+        "If there is a question for me, answer the newest one, following my interview instructions above. "
+        'If not, reply only "Noted" and remember this as background.',
     ]
 
 

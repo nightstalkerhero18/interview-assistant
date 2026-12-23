@@ -69,7 +69,7 @@ def test_ctrl_enter_sends_latest_question_in_spec_format(controller):
     assert len(c.chatgpt.sent) == 1
     message, conversation = c.chatgpt.sent[0]
     assert message.splitlines()[1] == "How many years have you worked as a full-stack engineer?"
-    assert message.startswith("Interviewer's latest question (live Google Meet captions;")
+    assert message.startswith("Recent captions:")
     assert "introduce" not in message
     assert conversation == "chatgpt.com/c/abc"  # bound for the session and checked on every send
     assert not c._busy
@@ -113,9 +113,9 @@ def test_ctrl_enter_sends_original_captions_of_last_30_seconds(controller):
     _press(c)
     message = c.chatgpt.sent[0][0]
     lines = message.splitlines()
-    assert lines[0].startswith("Original Google Meet captions from the last 30 seconds")
+    assert lines[0] == "Recent captions:"
     assert lines[1] == "You: Your? The API part? Tell me about your testing strategy."
-    assert lines[2].startswith("Answer the interviewer's latest question")
+    assert lines[3].startswith("If there is a question for me, answer the newest one")
 
 
 def test_new_words_in_window_are_not_treated_as_duplicate(controller):
@@ -141,11 +141,10 @@ def test_ctrl_enter_sends_last_three_screen_lines_by_default(controller):
     c.buffer.update(c.worker.last_page_blocks)
     _press(c)
     lines = c.chatgpt.sent[0][0].splitlines()
-    assert lines[0].startswith("The last 3 caption lines on screen")
+    assert lines[0] == "Recent captions:"
     assert lines[1:3] == ["You: nice to meet you too.", "Sarah: Tell me about your experience."]
-    assert lines[3].startswith("Answer the interviewer's latest question")
-    assert "following the interview instructions I gave earlier in this chat" in lines[3]
-    assert len(lines) == 4  # nothing after the instruction (no furigana request any more)
+    assert lines[4].startswith("If there is a question for me, answer the newest one")
+    assert len(lines) == 5  # header, 2 caption lines, blank line, instruction
 
 
 def test_interview_setup_uses_english_answer_style(controller):
@@ -189,9 +188,9 @@ def test_ctrl_enter_sends_last_three_sentences(controller):
     c.buffer.update(c.worker.last_page_blocks)
     _press(c)
     lines = c.chatgpt.sent[0][0].splitlines()
-    assert lines[0].startswith("The last 3 caption sentences")
+    assert lines[0] == "Recent captions:"
     assert lines[1:3] == ["You: Nice to meet you.", "Sarah: Thank you. Tell me about your experience."]
-    assert lines[3].startswith("Answer the interviewer's latest question")
+    assert lines[4].startswith("If there is a question for me, answer the newest one")
 
 
 def test_ctrl_enter_sends_all_captions_on_the_meet_page(controller):
@@ -205,10 +204,10 @@ def test_ctrl_enter_sends_all_captions_on_the_meet_page(controller):
     c.buffer.update(c.worker.last_page_blocks)
     _press(c)
     lines = c.chatgpt.sent[0][0].splitlines()
-    assert lines[0].startswith("All captions currently shown on the Google Meet page")
+    assert lines[0] == "Recent captions:"
     assert lines[1:4] == ["Sarah: Nice to meet you. Please introduce yourself.", "You: Hi, my name is Alex Chen.",
                           "Sarah: Tell me about your experience."]
-    assert lines[4].startswith("Answer the interviewer's latest question")
+    assert lines[5].startswith("If there is a question for me, answer the newest one")
 
 
 def test_page_captions_nothing_seen_yet(controller):

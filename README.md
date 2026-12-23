@@ -113,10 +113,14 @@ them. Send *Send interview setup to ChatGPT* again in a new chat so ChatGPT gets
 ### The message sent to ChatGPT
 
 ```text
-The last 3 caption lines on screen (Google Meet live captions; may contain transcription errors):
+Recent captions:
 Sarah: Thank you. Tell me about your experience. How many years have you worked as a full-stack engineer?
-Answer the interviewer's latest question now, following the interview instructions I gave earlier in this chat (tone, structure, the length for this type of question, and the coding or system design format when it applies). Start with the answer itself, ready to read aloud, and use only my real experience from my resume. If the captions also include questions I already answered above, answer only the newest one.
+
+If there is a question for me, answer the newest one, following my interview instructions above. If not, reply only "Noted" and remember this as background.
 ```
+
+The text around the captions is short on purpose. The full rules (how to read captions, tone, length,
+formats) are in the setup message, so send **Send interview setup to ChatGPT** once in each new chat.
 
 ### Reading ChatGPT's answer
 

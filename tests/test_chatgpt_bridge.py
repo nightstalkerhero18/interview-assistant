@@ -148,6 +148,9 @@ def test_chatgpt_messages():
     assert "What is idempotency?" in msg
     assert "You: hi" not in msg  # spec: no historical transcript, only the latest question
     assert "Built payments" not in msg  # resume is only sent once, in the primer
+    # The rules are in the setup, so the text around the captions stays short.
+    assert "wrong words and missing punctuation" in primer and 'reply only "Noted"' in primer
+    assert len(msg) - len(q.text) < 200
 
 
 def test_named_chat_detected_by_url():
