@@ -212,6 +212,10 @@ class Settings:
     question_from_anyone: bool = True    # latest question may come from my own captions too
     caption_min_wait_ms: int = 1500       # on Ctrl+Enter, always give Meet this long to show the last words
     caption_settle_ms: int = 600          # ...then wait until captions stop changing this long (max 4 s in total)
+    # The same waits with Windows Live Captions, and the longest wait in total.
+    live_caption_min_wait_ms: int = 1000
+    live_caption_settle_ms: int = 500
+    live_caption_max_wait_ms: int = 2500
     question_paragraphs: int = 2
     include_context_paragraphs: int = 1
 
@@ -297,6 +301,9 @@ class Settings:
         self.question_paragraphs = int(min(max(self.question_paragraphs, 1), 6))
         self.caption_settle_ms = int(min(max(self.caption_settle_ms, 0), 2000))
         self.caption_min_wait_ms = int(min(max(self.caption_min_wait_ms, 0), 3500))
+        self.live_caption_settle_ms = int(min(max(self.live_caption_settle_ms, 0), 2000))
+        self.live_caption_min_wait_ms = int(min(max(self.live_caption_min_wait_ms, 0), 3500))
+        self.live_caption_max_wait_ms = int(min(max(self.live_caption_max_wait_ms, self.live_caption_min_wait_ms), 5000))
         self.include_context_paragraphs = int(min(max(self.include_context_paragraphs, 0), 4))
         self.opacity = float(min(max(self.opacity, 0.3), 1.0))
         self.font_size = int(min(max(self.font_size, 8), 32))

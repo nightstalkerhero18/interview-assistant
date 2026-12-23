@@ -73,7 +73,8 @@ them. Send *Send interview setup to ChatGPT* again in a new chat so ChatGPT gets
 
 1. **Waits for Meet to show your last words.** Meet shows captions 0.5–2 s after speech. In real
    calls, a press right after speaking came before the last sentence was on screen. So the app
-   always waits at least 1.5 s, then until captions have been still for 0.6 s, max 4 s.
+   always waits at least 1.5 s, then until captions have been still for 0.6 s, max 4 s. With Windows
+   Live Captions: at least 1 s, still for 0.5 s, max 2.5 s.
 2. **Takes everything said since your last send** (default). A bookmark remembers where the last
    message ended, so nothing is repeated and ChatGPT gets the whole interview. The bookmark moves
    only after a successful paste, and each ChatGPT conversation has its own: a new chat gets the
@@ -155,8 +156,9 @@ Settings window; it can still be turned on with `"answer_target": "api"` in `set
 
 ### Making ChatGPT reply fast
 
-* **The app's part** takes about 1.5–2 s from Ctrl+Enter until the message is sent. That's a
-  ~1.5 s wait so the last spoken words are on screen, plus ~0.2 s to paste (measured on a long
+* **The app's part** takes about 2 s from Ctrl+Enter until the message is sent (about 1.5 s with
+  Windows Live Captions). That's a 1.5 s (1 s) wait so the last spoken words are on screen, plus
+  ~0.4 s to find the chat, paste and press Enter (measured on a long
   chat; before v7 the paste took ~2 s because the message box was searched three times).
 * **Each message asks for the answer right away** in 3–5 short sentences, so ChatGPT finishes
   sooner. The default answer style says the same.
@@ -370,7 +372,7 @@ scripts/                    uia_mock_test.py, chatgpt_mock_test.py (developer ch
 |---|---|
 | "Chrome is not exposing page content" | Turn on Chrome accessibility (Quick start step 1). Keep Meet as the active tab. |
 | "Caption area not found" | Turn on captions in Meet. For a non-English Meet UI, add the translated label to `caption_region_names` in `settings.json`. |
-| Last sentence missing | Wait a moment and press again; the status line warns when words arrive after a send. The waits are `caption_min_wait_ms` / `caption_settle_ms` in `settings.json`. |
+| Last sentence missing | Wait a moment and press again; the status line warns when words arrive after a send. The waits are `caption_min_wait_ms` / `caption_settle_ms` in `settings.json`; for Windows Live Captions `live_caption_min_wait_ms` / `live_caption_settle_ms` / `live_caption_max_wait_ms`. |
 | "Same question as the last send — skipped" | Press Ctrl+Enter again within 8 s to send it anyway, or use Ctrl+Shift+R. |
 | "Pasted, but ChatGPT has not sent it yet" | ChatGPT is probably still writing. Press Enter in ChatGPT when it is done; if you press Ctrl+Enter instead, the new captions are added and all of it is sent. |
 | "different conversation" | Switch the ChatGPT window back to your interview chat, or click *Use the conversation open now* in the dashboard. |

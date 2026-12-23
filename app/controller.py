@@ -331,22 +331,27 @@ class AppController(QObject):
         right after speaking was captured 2 ms later, before Meet had shown ANY
         of the last sentence, so "captions are quiet" is not enough. Always waits
         ``caption_min_wait_ms``, then until the text has been unchanged for
-        ``caption_settle_ms``, at most MAX_CAPTION_WAIT_S in total.
+        ``caption_settle_ms``, at most MAX_CAPTION_WAIT_S in total. Windows Live
+        Captions has its own, shorter waits (``live_caption_...``).
         """
-        min_wait = self.settings.caption_min_wait_ms / 1000.0
-        settle = self.settings.caption_settle_ms / 1000.0
+        s = self.settings
+        if s.capture_mode == "livecaptions":
+            waits = s.live_caption_min_wait_ms, s.live_caption_settle_ms, s.live_caption_max_wait_ms
+        else:
+            waits = s.caption_min_wait_ms, s.caption_settle_ms, self.MAX_CAPTION_WAIT_S * 1000
+        min_wait, settle, max_wait = (ms / 1000.0 for ms in waits)
         clock = time.monotonic
         started = clock()
 
         def done(now: float) -> bool:
-            if now - started >= self.MAX_CAPTION_WAIT_S:
+            if now - started >= max_wait:
                 return True
             return now - started >= min_wait and now - self.buffer.last_content_change >= settle
 
         if done(started):
             then()
             return
-        self.window.set_status("generating", "Waiting for Meet to show your last words…")
+        self.window.set_status("generating", "Waiting for the last caption words…")
         self.dashboard.set_send_status("Waiting for the last caption words…")
         timer = QTimer(self)
         timer.setInterval(50)

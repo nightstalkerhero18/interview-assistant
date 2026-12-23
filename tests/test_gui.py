@@ -135,7 +135,7 @@ def test_ctrl_enter_waits_for_last_caption_words(qapp):
         MAX_CAPTION_WAIT_S = AppController.MAX_CAPTION_WAIT_S
 
     host = Host()
-    host.settings = SimpleNamespace(caption_settle_ms=300, caption_min_wait_ms=0)
+    host.settings = SimpleNamespace(capture_mode="auto", caption_settle_ms=300, caption_min_wait_ms=0)
     host.buffer = CaptionBuffer()
     host.window = SimpleNamespace(set_status=lambda *a: None)
     host.dashboard = SimpleNamespace(set_send_status=lambda *a: None)
@@ -171,7 +171,7 @@ def test_ctrl_enter_waits_even_when_captions_look_quiet(qapp):
         MAX_CAPTION_WAIT_S = AppController.MAX_CAPTION_WAIT_S
 
     host = Host()
-    host.settings = SimpleNamespace(caption_settle_ms=200, caption_min_wait_ms=600)
+    host.settings = SimpleNamespace(capture_mode="auto", caption_settle_ms=200, caption_min_wait_ms=600)
     host.buffer = CaptionBuffer()
     host.window = SimpleNamespace(set_status=lambda *a: None)
     host.dashboard = SimpleNamespace(set_send_status=lambda *a: None)
@@ -285,3 +285,40 @@ def test_pop_ups_open_above_the_dashboard(qapp, tmp_path):
     for dlg in (ReviewDialog("q", "ChatGPT"), TranscriptDialog(tmp_path / "t.txt", "text"),
                 SettingsDialog(Settings(), window_lister=lambda: [])):
         assert dlg.windowFlags() & Qt.WindowStaysOnTopHint
+
+
+def _caption_wait(mode, changes_every_ms=0):
+    """Seconds from Ctrl+Enter until the captions are taken, with the default settings."""
+    import time as _time
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QEventLoop, QObject, QTimer
+
+    from app.config.settings import Settings
+    from app.controller import AppController
+
+    class Host(QObject):
+        MAX_CAPTION_WAIT_S = AppController.MAX_CAPTION_WAIT_S
+
+    host = Host()
+    host.settings = Settings(capture_mode=mode)
+    host.buffer = SimpleNamespace(last_content_change=_time.monotonic() - 5)
+    host.window = SimpleNamespace(set_status=lambda *a: None)
+    host.dashboard = SimpleNamespace(set_send_status=lambda *a: None)
+    talk = QTimer(host)
+    talk.timeout.connect(lambda: setattr(host.buffer, "last_content_change", _time.monotonic()))
+    if changes_every_ms:
+        talk.start(changes_every_ms)
+    loop = QEventLoop()
+    started = _time.monotonic()
+    QTimer.singleShot(6000, loop.quit)
+    AppController._after_captions_settle(host, loop.quit)
+    loop.exec()
+    talk.stop()
+    return _time.monotonic() - started
+
+
+def test_live_captions_have_shorter_waits(qapp):
+    assert 1.0 <= _caption_wait("livecaptions") < 1.3
+    assert 2.5 <= _caption_wait("livecaptions", changes_every_ms=100) < 2.8  # someone keeps talking
+    assert 1.5 <= _caption_wait("auto") < 1.8  # Meet/Zoom: unchanged
